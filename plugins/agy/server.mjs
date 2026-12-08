@@ -1,0 +1,257 @@
+import { createInterface } from "node:readline";
+import { readFile } from "node:fs/promises";
+import { quotas } from "./lib/quota.mjs";
+import { registry } from "./lib/registry.mjs";
+import { rootKey } from "./lib/history.mjs";
+import { messageView, status, submit } from "./lib/submit.mjs";
+import { executionRule } from "./lib/workflow.mjs";
+import { startOverlay } from "./overlay/overlay.mjs";
+import { beginNative, cancelAllNative, nativeTask, performNative, waitNative } from "./lib/native-dispatch.mjs";
+const uri = "ui://codex-agy/main.html",
+  mime = "text/html;profile=mcp-app";
+const frontdeskUri = "ui://codex-agy/frontdesk.html";
+const noArgs = { type: "object", properties: {}, additionalProperties: false };
+const meta = { ui: { resourceUri: uri }, "openai/outputTemplate": uri };
+const tools = [
+  {
+    name: "agy_open",
+    title: "开启 agy 接待",
+    description: "单独 /agy 或 /agy 加换行【agy】开启本聊天的持续接待。直接返回状态。若附有任务，请调用 agy_submit。",
+    inputSchema: noArgs,
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  {
+    name: "agy_status",
+    title: "当前聊天的 agy 模式",
+    description: "只在本机核对当前聊天是否由 agy 接待。恢复聊天或不确定模式时先查状态，active 为 true 时将普通消息交给 agy_submit。",
+    inputSchema: noArgs,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "agy_submit",
+    title: "agy 接单",
+    description: "新任务用空参数接单。收到 kind=waiting 时立即以返回的 waitId 继续等待原调用。/agyoff 或 /agy off 退出。" + executionRule,
+    inputSchema: {type:"object",properties:{waitId:{type:"string",format:"uuid"}},additionalProperties:false},
+    annotations: { readOnlyHint: false, openWorldHint: true },
+  },
+  {
+    name: "agy_review", title: "交回 agy 验收",
+    description: "把当前聊天当轮交办的实际结果、证据位置或阻塞原因交回原 agy 会话。返回 work 则继续本轮，返回 message 才向用户逐字汇报。",
+    inputSchema: {type:"object", additionalProperties:false, required:["workId","report","outcome"], properties:{
+      workId:{type:"string",format:"uuid"}, report:{type:"string",minLength:1},
+      outcome:{type:"string",enum:["completed","blocked"]}}},
+    annotations:{readOnlyHint:false,openWorldHint:true},
+  },
+  {
+    name:"agy_perform", title:"执行 agy 已提出的本地操作",
+    description:"仅承接 agy 返回的 native 工作项。在当前用户已授权该具体动作时传 run，超出授权或已拒绝时传 stop。action 必须与原请求完全相同。宿主拒绝本工具时停止。",
+    inputSchema:{type:"object",additionalProperties:false,required:["ticket","action","decision"],properties:{
+      ticket:{type:"string",format:"uuid"},action:{type:"object",required:["kind","input","locations"],properties:{
+        kind:{type:"string"},input:{type:"object",additionalProperties:true},locations:{type:"array",items:{type:"object",additionalProperties:true}}}},
+      decision:{type:"string",enum:["run","stop"]}}},
+    annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:true},
+  },
+  {
+    name: "agy_message",
+    description:
+      "Read a previously generated Antigravity reply from this chat using its receipt.",
+    inputSchema: {
+      type: "object",
+      properties: { receipt: { type: "string", pattern: "^[a-f0-9]{48}$" } },
+      required: ["receipt"],
+      additionalProperties: false,
+    },
+    _meta: meta,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "agy_quota",
+    title: "订阅额度",
+    description:
+      "Read the official local Antigravity and Codex subscription limits.",
+    inputSchema: noArgs,
+    _meta: { ...meta, "openai/ui": { entrypoints: [{ type: "thread" }] } },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+];
+function result(data, text) {
+  return {
+    content: [{ type: "text", text }],
+    structuredContent: data,
+    _meta: { view: data },
+  };
+}
+let cache;
+async function dispatch(method, p, observe) {
+  switch (method) {
+    case "initialize":
+      void startOverlay().catch(() => {});
+      return {
+        protocolVersion: [
+          "2025-11-25",
+          "2025-06-18",
+          "2025-03-26",
+          "2024-11-05",
+        ].includes(p.protocolVersion)
+          ? p.protocolVersion
+          : "2025-11-25",
+        capabilities: { tools: {}, resources: {} },
+        instructions: "单独 /agy 用 agy_open，附任务或已接待用 agy_submit，普通新回合先查 agy_status。/agyoff 或 /agy off 退出。接待期间省略开场及进度播报。" + executionRule,
+        serverInfo: { name: "codex-agy", version: "0.4.0" },
+      };
+    case "ping":
+      return {};
+    case "tools/list":
+      return { tools };
+    case "resources/list":
+      return { resources: [{ uri, name: "agy", mimeType: mime },
+        { uri: frontdeskUri, name: "agy 对话", mimeType: mime }] };
+    case "resources/templates/list":
+      return { resourceTemplates: [] };
+    case "resources/read":
+      if (p.uri !== uri && p.uri !== frontdeskUri) throw new Error("Unknown resource");
+      return {
+        contents: [
+          {
+            uri: p.uri,
+            mimeType: mime,
+            text: await readFile(new URL(p.uri === frontdeskUri ? "./frontdesk.html" : "./ui.html", import.meta.url), "utf8"),
+            _meta: {
+              ui: {
+                prefersBorder: true,
+                csp: { connectDomains: [], resourceDomains: [] },
+              },
+              "openai/ui": {
+                availableDisplayModes: ["inline", "fullscreen"],
+                preferredDisplayMode: p.uri === frontdeskUri ? "fullscreen" : "inline",
+              },
+            },
+          },
+        ],
+      };
+    case "tools/call": {
+      if (p.name === "agy_status" || p.name === "agy_open") {
+        if (Object.keys(p.arguments || {}).length) throw new Error("This tool takes no arguments");
+        if (p.name === "agy_status") {
+          const state = await status(process.cwd(), p._meta);
+          return result(state, JSON.stringify(state));
+        }
+        const view = await submit(process.cwd(), p._meta, true);
+        return result(view, view.text);
+      }
+      if (p.name === "agy_submit") {
+        if (Object.keys(p.arguments || {}).some(key => key !== "waitId")) throw new Error("未知接单参数。");
+        const response = p.arguments && "waitId" in p.arguments
+          ? await waitNative(p._meta,p.arguments.waitId,observe)
+          : await runFrontdesk(p._meta,null,observe);
+        return result(response, response.text);
+      }
+      if (p.name === "agy_perform") {
+        const response = await performNative(p._meta,p.arguments,observe);
+        return result(response,response.text);
+      }
+      if (p.name === "agy_review") {
+        const review = p.arguments;
+        if (!p._meta?.threadId || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(review?.workId) ||
+            typeof review.report !== "string" || !review.report.trim() || !["completed","blocked"].includes(review.outcome))
+          throw new Error("验收需要当前聊天、有效的 workId、执行报告和执行状态。");
+        const response = await runFrontdesk(p._meta, review, observe);
+        return result(response,response.text);
+      }
+      if (p.name === "agy_quota") {
+        if (!cache || Date.now() - cache.time > 12000) {
+          cache = { time: Date.now(), promise: quotas(process.cwd()) };
+        }
+        const q = await cache.promise;
+        return result(
+          q,
+          q.providers
+            .map(
+              (v) =>
+                v.name +
+                " " +
+                (v.error ||
+                  v.buckets
+                    .map((b) => b.label + " " + (b.remaining ?? "—") + "%")
+                    .join(", ")),
+            )
+            .join("\n"),
+        );
+      }
+      if (p.name === "agy_message") {
+        const key = p.arguments?.receipt;
+        if (!/^[a-f0-9]{48}$/.test(key || ""))
+          throw new Error("Invalid receipt");
+        const db = registry();
+        if (!db) throw new Error("Receipt unavailable");
+        try {
+          const root = await rootKey(process.cwd());
+          const row = db
+            .prepare(
+              "SELECT answer,digest,gaps FROM receipts WHERE id=? AND root=? AND thread=?",
+            )
+            .get(key, root, p._meta?.threadId || "");
+          if (!row) throw new Error("Receipt unavailable");
+          return result(messageView(row), row.answer);
+        } finally {
+          db.close();
+        }
+      }
+      throw new Error("Unknown tool");
+    }
+    default:
+      throw Object.assign(new Error("Method not found"), { code: -32601 });
+  }
+}
+async function runFrontdesk(meta, review, observe) {
+  if (!meta?.threadId) return submit(process.cwd(), meta, false, review);
+  const task = nativeTask(meta);
+  if (task) {
+    if (task.view && (!meta.turnId || meta.turnId === task.turn) && await task.pending?.check()) return task.view;
+    if (!task.view && (!meta.turnId || !task.turn || meta.turnId === task.turn))
+      throw new Error("已有本聊天的 agy 接待正在处理。");
+    task.cancel();
+    await task.done.promise;
+  }
+  return beginNative(meta, (dispatch,signal) => submit(process.cwd(),meta,false,review,dispatch,signal), {observe});
+}
+const lines = createInterface({ input: process.stdin });
+const requests = new Map();
+lines.on("close", () => {
+  for (const controller of requests.values()) controller.abort();
+  cancelAllNative();
+});
+lines.on("line", async (line) => {
+  let req;
+  try {
+    req = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (!("id" in req)) {
+    if (req.method === "notifications/cancelled") requests.get(req.params?.requestId)?.abort();
+    return;
+  }
+  try {
+    const controller = new AbortController();
+    requests.set(req.id,controller);
+    const data = await dispatch(req.method, req.params || {}, task => {
+      if (controller.signal.aborted) task.cancel();
+      else controller.signal.addEventListener("abort",task.cancel,{once:true});
+    });
+    process.stdout.write(
+      JSON.stringify({ jsonrpc: "2.0", id: req.id, result: data }) + "\n",
+    );
+  } catch (e) {
+    process.stdout.write(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: req.id,
+        error: {
+          code: e.code === -32601 ? -32601 : -32602,
+          message: String(e.message).slice(0, 240),
+        },
+      }) + "\n",
+    );
+  } finally { requests.delete(req.id); }
+});

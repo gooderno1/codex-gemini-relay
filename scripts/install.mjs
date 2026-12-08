@@ -1,0 +1,174 @@
+import { readFile, stat, realpath } from "node:fs/promises";
+import { homedir } from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { executable, exec } from "../plugins/agy/lib/process.mjs";
+import { subscriptionOnly } from "../plugins/agy/lib/antigravity.mjs";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const market = "codex-agy-local";
+const plugin = "agy@" + market;
+const desktop = "scripts/install-desktop-skill.mjs";
+const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url)));
+const manual = ["Open a new Codex Desktop window.", "Review the three agy hooks yourself in Settings > Hooks."];
+const flags = ["--check", "--dry-run", "--json", "--with-startup", "--skip-verify"];
+const codexHome = () => process.env.CODEX_HOME || path.join(homedir(), ".codex");
+
+async function optionalText(file) {
+  try { return await readFile(file, "utf8"); }
+  catch (error) { if (error.code === "ENOENT") return null; throw error; }
+}
+
+async function sameRoot(source) {
+  if (!source || !path.isAbsolute(source)) return false;
+  const [a, b] = await Promise.all([source, root].map(dir => realpath(dir)));
+  return path.relative(a, b) === "";
+}
+
+// Read the CLI-generated config for previews. Starting Codex even for "list"
+// can create a temp directory. On apply, confirm the state with the CLI itself.
+function configTable(text, prefix, key) {
+  const names = [key, "'" + key + "'", '"' + key + '"'].map(k => "[" + prefix + "." + k + "]");
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex(line => names.includes(line.trim()));
+  if (start < 0) return null;
+  const body = [];
+  for (const line of lines.slice(start + 1)) {
+    if (line.trimStart().startsWith("[")) break;
+    body.push(line);
+  }
+  return body.join("\n");
+}
+
+async function fileStatus() {
+  const config = await optionalText(path.join(codexHome(), "config.toml")) || "";
+  const entry = configTable(config, "marketplaces", market);
+  let source;
+  if (entry !== null) {
+    const literal = /^\s*source\s*=\s*'([^'\n]+)'\s*$/m.exec(entry);
+    const basic = /^\s*source\s*=\s*("(?:\\.|[^"\\])*")\s*$/m.exec(entry);
+    source = literal?.[1] ?? (basic && JSON.parse(basic[1]));
+  }
+  const enabled = configTable(config, "plugins", plugin);
+  const manifest = await optionalText(path.join(codexHome(), "plugins", "cache", market, "agy", version, ".codex-plugin", "plugin.json"));
+  return { market: entry === null ? "missing" : await sameRoot(source) ? "ready" : "conflict",
+    plugin: enabled !== null && /^\s*enabled\s*=\s*false\b/m.test(enabled) ? "disabled"
+      : manifest && JSON.parse(manifest).version === version && enabled !== null ? "ready" : "needed" };
+}
+
+async function findTool(name) {
+  if (name === "codex" || name === "agy") {
+    const binary = executable(name);
+    if ((await stat(binary)).isFile()) return binary;
+  }
+  if (name === "git") {
+    const dirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
+    for (const dir of dirs) {
+      const file = path.join(dir.replace(/^"|"$/g, ""), "git.exe");
+      if ((await stat(file).catch(() => null))?.isFile()) return file;
+    }
+  }
+  if (name === "npm") {
+    const candidates = [process.env.npm_execpath, path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js")];
+    for (const file of candidates.filter(Boolean)) {
+      if (path.basename(file) === "npm-cli.js" && (await stat(file).catch(() => null))?.isFile()) return file;
+    }
+  }
+  throw Error("missing tool");
+}
+
+async function run(binary, args) {
+  const { stdout } = await exec(binary, args, { cwd: root, windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
+  return stdout;
+}
+
+const system = { platform: process.platform, node: process.versions.node, sqlite: () => import("node:sqlite"),
+  subscription: subscriptionOnly, findTool, fileStatus, run, sameRoot };
+
+export async function install(argv, host = system) {
+  const steps = [];
+  const add = (id, status, code = null, remedy = null) => steps.push({ id, status, code, remedy });
+  const blocked = () => steps.some(s => s.status === "blocked" || s.status === "failed");
+  const checking = argv.includes("--check"), preview = argv.includes("--dry-run");
+  const mode = checking ? "check" : preview ? "dry-run" : "install";
+  const done = () => ({ version, mode, ok: !blocked(), steps, manualSteps: manual });
+  if (argv.some(arg => !flags.includes(arg)) || (checking && preview)) {
+    add("arguments", "blocked", "INVALID_OPTIONS", "Choose at most one of --check and --dry-run. Supported: " + flags.join(", "));
+    return done();
+  }
+
+  if (host.platform !== "win32") add("platform", "blocked", "WINDOWS_REQUIRED", "Run on Windows.");
+  else add("platform", "ready");
+  try {
+    if (Number(host.node.split(".")[0]) < 24) throw Error();
+    await host.sqlite();
+    add("node", "ready");
+  } catch { add("node", "blocked", "NODE_SQLITE_REQUIRED", "Use Node.js 24+ with node:sqlite."); }
+  if (blocked()) return done();
+
+  const bin = {};
+  for (const name of ["git", "codex", "agy", ...(!argv.includes("--skip-verify") ? ["npm"] : [])]) {
+    try { bin[name] = await host.findTool(name); add(name, "ready"); }
+    catch { add(name, "blocked", "TOOL_MISSING", "Install or repair " + name + " and retry."); }
+  }
+  try { await host.subscription(); add("subscription-config", "ready"); }
+  catch { add("subscription-config", "blocked", "SUBSCRIPTION_CONFIG", "Review Antigravity provider, overage credits and metered API environment settings yourself."); }
+
+  let state;
+  try {
+    state = await host.fileStatus();
+    if (mode === "install" && !blocked()) {
+      const { marketplaces } = JSON.parse(await host.run(bin.codex, ["plugin", "marketplace", "list", "--json"]));
+      const entry = marketplaces.find(item => item.name === market);
+      state.market = entry ? await host.sameRoot(entry.root) ? "ready" : "conflict" : "missing";
+      if (state.market === "ready") {
+        const { installed } = JSON.parse(await host.run(bin.codex, ["plugin", "list", "--marketplace", market, "--json"]));
+        const item = installed.find(p => p.pluginId === plugin && p.installed);
+        state.plugin = item && !item.enabled ? "disabled" : item?.version === version ? "ready" : "needed";
+      }
+    }
+    if (state.market === "conflict") add("marketplace", "blocked", "MARKETPLACE_CONFLICT", "This name belongs to another checkout. Keep it intact and choose the intended installation with the user.");
+    else add("marketplace", state.market);
+    if (state.plugin === "disabled") add("plugin", "blocked", "PLUGIN_DISABLED", "The plugin is disabled. Ask the user whether to enable it.");
+    else add("plugin", state.plugin);
+  } catch { add("registry", "blocked", "REGISTRY_UNREADABLE", "Inspect the configured marketplace and plugin locally with the Codex CLI before retrying."); }
+
+  let entries;
+  try {
+    entries = JSON.parse(await host.run(process.execPath, [desktop, "--inspect"]));
+    if (entries.includes("conflict")) add("desktop", "blocked", "DESKTOP_CONFLICT", "Keep customized prompts and skills. Resolve the same-name file with the user.");
+    else add("desktop", entries.every(s => s === "ready") ? "ready" : "needed");
+  } catch { add("desktop", "blocked", "DESKTOP_UNREADABLE", "Check access to the Codex prompts and agy skill files."); }
+
+  if (checking) return done();
+  const actions = [];
+  if (state?.market === "missing") actions.push(["register-marketplace", bin.codex, ["plugin", "marketplace", "add", root]]);
+  if (state?.plugin !== "ready" || state?.market !== "ready") actions.push(["install-plugin", bin.codex, ["plugin", "add", plugin, "--json"]]);
+  if (entries?.some(s => s !== "ready")) actions.push(["install-desktop", process.execPath, [desktop]]);
+  if (argv.includes("--with-startup")) actions.push(["configure-startup", "powershell.exe", ["-NoProfile", "-NonInteractive", "-File", "scripts/card-startup.ps1"]]);
+  if (!argv.includes("--skip-verify")) actions.push(["verify-tests", process.execPath, [bin.npm, "test"]]);
+  for (const [id, binary, args] of actions) {
+    if (blocked()) { add(id, "skipped"); continue; }
+    if (preview) { add(id, "planned"); continue; }
+    try {
+      await host.run(binary, args);
+      if (id === "install-plugin") {
+        const { installed } = JSON.parse(await host.run(bin.codex, ["plugin", "list", "--marketplace", market, "--json"]));
+        if (!installed.some(p => p.pluginId === plugin && p.installed && p.enabled && p.version === version)) throw Error();
+      }
+      add(id, "completed");
+    } catch { add(id, "failed", "STEP_FAILED", "Inspect this step locally. Resolve the failure and rerun --check before retrying; keep host trust and locks intact."); }
+  }
+  return done();
+}
+
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+  const args = process.argv.slice(2);
+  const result = await install(args);
+  if (args.includes("--json")) console.log(JSON.stringify(result));
+  else {
+    for (const step of result.steps) console.log([step.id, step.status, step.code, step.remedy].filter(Boolean).join(" | "));
+    console.log(result.manualSteps.join("\n"));
+  }
+  if (!result.ok) process.exitCode = 1;
+}

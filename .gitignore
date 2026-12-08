@@ -1,0 +1,12 @@
+local_dev_work/
+node_modules/
+*.sqlite*
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+.DS_Store
+Thumbs.db

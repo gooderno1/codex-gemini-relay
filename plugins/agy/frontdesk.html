@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>agy 对话</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px/1.5 "Segoe UI", "Microsoft YaHei UI", sans-serif; color: CanvasText; background: Canvas; }
+    * { box-sizing: border-box }
+    body { margin: 0 }
+    main { width: min(100%, 640px); margin: 0 auto; padding: clamp(18px, 5vw, 44px) }
+    header, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap }
+    h1 { font-size: 25px; margin: 0 }
+    #mode, #feedback { color: var(--color-text-secondary, GrayText); font-size: 14px }
+    label { display: block; font-weight: 600; margin: 22px 0 8px }
+    textarea { width: 100%; resize: vertical; min-height: 126px; padding: 12px; font: inherit; color: inherit; background: Canvas; border: 1px solid GrayText; border-radius: 8px }
+    footer { margin-top: 12px }
+    button { font: inherit; padding: 7px 16px; border-radius: 7px; cursor: pointer }
+    button:disabled { cursor: default; opacity: .55 }
+    button[type=submit] { background: CanvasText; color: Canvas; border: 1px solid CanvasText }
+    #exit { background: transparent; border: 1px solid GrayText; color: CanvasText }
+    #feedback { min-height: 1.5em }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>agy 对话</h1><span id="mode">正在连接当前聊天…</span></header>
+    <details><summary>首次启用 agy</summary><p>首次安装或更新斜杠命令后，在 Codex 桌面端选择「文件 → 新建窗口」。再到「设置 → Hooks」逐项审阅 agy 的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。</p></details>
+    <form>
+      <label for="task">交给 agy 的任务</label>
+      <textarea id="task" autofocus></textarea>
+      <footer><button type="submit" disabled>发送给 agy</button><button id="exit" type="button" hidden>退出 agy 模式</button></footer>
+    </form>
+    <p id="feedback" role="status" aria-live="polite"></p>
+  </main>
+  <script>
+    const form = document.querySelector("form"), task = document.querySelector("#task");
+    const sendButton = form.querySelector("[type=submit]"), exitButton = document.querySelector("#exit");
+    const mode = document.querySelector("#mode"), feedback = document.querySelector("#feedback");
+    const pending = new Map();
+    let nextId = 0, hostOrigin = "*", ready = false, busy = false, bound = false;
+    let revision = 0;
+    function post(message) {
+      parent.postMessage({jsonrpc: "2.0", ...message}, hostOrigin);
+    }
+    function request(method, params) {
+      const id = ++nextId;
+      return new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => { pending.delete(id); reject(new Error("timeout")); }, 15000);
+        pending.set(id, {resolve, reject, timeout});
+        post({id, method, params});
+      });
+    }
+    function buttons() {
+      sendButton.disabled = !ready || !bound || busy || !task.value.trim();
+      exitButton.disabled = !ready || !bound || busy;
+    }
+    function render(value) {
+      if (value?.bound === false) {
+        bound = false;
+        mode.textContent = "请从要使用 agy 的聊天中打开。";
+        exitButton.hidden = true;
+      } else if (typeof value?.active === "boolean") {
+        bound = true;
+        mode.textContent = value.active ? (value.fullExecution ? "当前聊天 · agy 全量执行" : "当前聊天 · agy 交办 Codex") : "当前聊天 · 使用 Codex";
+        if (value.requested && !value.active) mode.textContent = value.text;
+        exitButton.hidden = !value.active && !value.requested;
+      } else if (value?.kind === "notice") {
+        bound = false;
+        mode.textContent = value.text;
+        exitButton.hidden = true;
+      }
+      buttons();
+    }
+    function payload(result) { return result?.structuredContent ?? result?._meta?.view; }
+    window.addEventListener("message", event => {
+      if (event.source !== parent || (hostOrigin !== "*" && event.origin !== hostOrigin)) return;
+      const m = event.data;
+      if (m?.jsonrpc !== "2.0") return;
+      if (m.method === "ui/notifications/tool-result") { revision++; render(payload(m.params)); return; }
+      const waiter = pending.get(m.id);
+      if (!waiter || (!("result" in m) && !m.error)) return;
+      if (m.id === 1 && event.origin && event.origin !== "null") hostOrigin = event.origin;
+      pending.delete(m.id);
+      clearTimeout(waiter.timeout);
+      if (m.error || m.result?.isError) waiter.reject(new Error("host rejected"));
+      else waiter.resolve(m.result);
+    });
+    async function updateMode() {
+      if (!ready || busy) return;
+      const started = ++revision;
+      try {
+        const state = payload(await request("tools/call", {name: "agy_status", arguments: {}}));
+        if (revision === started) render(state);
+      } catch { /* The launching tool result can also supply the mode. */ }
+    }
+    async function send(stop) {
+      if (busy || !ready || !bound || (!stop && !task.value.trim())) return;
+      const original = task.value;
+      busy = true; buttons(); feedback.textContent = "正在发送…";
+      try {
+        await request("ui/message", {role: "user", content: [{type: "text", text: stop ? "/agy off" : "/agy " + original}],
+          _meta: {"openai/message": {target: "active", send: true}}});
+        if (!stop && task.value === original) task.value = "";
+        feedback.textContent = stop ? "退出请求已送到当前聊天。" : "任务已送到当前聊天，agy 会在那里回复。";
+      } catch {
+        feedback.textContent = "尚未收到发送确认，请先查看当前聊天。";
+      } finally { busy = false; buttons(); }
+    }
+    task.addEventListener("input", buttons);
+    form.addEventListener("submit", e => { e.preventDefault(); void send(false); });
+    exitButton.addEventListener("click", () => void send(true));
+    window.addEventListener("focus", () => void updateMode());
+    if (parent !== window) {
+      request("ui/initialize", {protocolVersion: "2026-01-26", appInfo: {name: "agy", version: "0.4.0"}, appCapabilities: {availableDisplayModes:["fullscreen","inline"]}})
+        .then(() => {
+          ready = true;
+          post({method:"ui/notifications/initialized",params:{}});
+          buttons();
+          if (!bound) void updateMode();
+        })
+        .catch(() => { feedback.textContent = "请在 Codex 的当前聊天重新打开 agy。"; });
+    }
+  </script>
+</body>
+</html>

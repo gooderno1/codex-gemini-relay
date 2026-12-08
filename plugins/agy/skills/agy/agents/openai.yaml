@@ -1,0 +1,5 @@
+interface:
+  display_name: "agy"
+  short_description: "开启当前聊天的 agy 前台，直接输入任务，/agy off 退出"
+policy:
+  allow_implicit_invocation: false

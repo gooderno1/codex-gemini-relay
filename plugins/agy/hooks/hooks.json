@@ -1,0 +1,40 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node --disable-warning=ExperimentalWarning -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.PLUGIN_ROOT,'hook.mjs')).href).then(m=>m.runHook())\"",
+            "timeout": 15,
+            "statusMessage": "agy 登记本条消息"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node --disable-warning=ExperimentalWarning -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.PLUGIN_ROOT,'hook.mjs')).href).then(m=>m.runHook())\"",
+            "timeout": 15,
+            "statusMessage": "agy 核对接单与工具顺序"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node --disable-warning=ExperimentalWarning -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.PLUGIN_ROOT,'hook.mjs')).href).then(m=>m.runHook())\"",
+            "timeout": 15,
+            "statusMessage": "agy 核对最终回执"
+          }
+        ]
+      }
+    ]
+  }
+}

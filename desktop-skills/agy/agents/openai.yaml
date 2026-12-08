@@ -1,0 +1,5 @@
+interface:
+  display_name: "agy"
+  short_description: "在本聊天底部选择 agy，持续接待到取消"
+policy:
+  allow_implicit_invocation: false

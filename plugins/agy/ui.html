@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>订阅额度</title
+  ><style>
+    :root {
+      color-scheme: light dark;
+      font:
+        14px/1.5 "Segoe UI",
+        system-ui,
+        sans-serif;
+      color: var(--color-text-primary, CanvasText);
+      background: transparent;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+    }
+    main {
+      padding: 16px;
+      max-width: 680px;
+    }
+    h1 {
+      font-size: 17px;
+      margin: 0 0 10px;
+    }
+    h2 {
+      font-size: 15px;
+      margin: 14px 0 4px;
+    }
+    p {
+      margin: 2px 0 8px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    small {
+      opacity: 0.72;
+    }
+    article {
+      padding: 7px 0;
+      border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+    }
+    header {
+      display: flex;
+      gap: 12px;
+      justify-content: space-between;
+    }
+    progress {
+      width: 100%;
+      height: 6px;
+      accent-color: #438976;
+    }
+    button {
+      font: inherit;
+      cursor: pointer;
+      color: inherit;
+      background: transparent;
+      border: 1px solid GrayText;
+      border-radius: 6px;
+      padding: 3px 10px;
+    }
+  </style>
+  <main aria-live="polite">
+    <h1>agy</h1>
+    <p>等待宿主传入数据…</p>
+  </main>
+  <script>
+    const main = document.querySelector("main");
+    const localPanel =
+      window.parent === window && location.hostname === "127.0.0.1";
+    let n = 0,
+      origin = null,
+      hostReady = localPanel,
+      refreshTimer;
+    const add = (tag, txt, parent = main) => {
+      const el = document.createElement(tag);
+      if (txt !== undefined) el.textContent = txt;
+      parent.append(el);
+      return el;
+    };
+    const send = (m) =>
+      parent.postMessage({ jsonrpc: "2.0", ...m }, origin || "*");
+    async function refreshLocal() {
+      try {
+        const response = await fetch(location.pathname + "/quota", {
+          cache: "no-store",
+        });
+        if (!response.ok) throw new Error();
+        render(await response.json());
+      } catch {
+        let button = main.querySelector("button");
+        if (!button) {
+          main.replaceChildren();
+          add("h1", "订阅额度");
+          button = add("button", "刷新");
+          button.onclick = () => {
+            button.disabled = true;
+            void refreshLocal();
+          };
+        }
+        button.disabled = false;
+        if (!main.querySelector("[role=alert]"))
+          add("p", "暂时读不到本机额度，请稍后刷新。").setAttribute(
+            "role",
+            "alert",
+          );
+      }
+    }
+    function render(d) {
+      if (!d) return;
+      main.replaceChildren();
+      if (d.kind === "message" || d.kind === "notice") {
+        add("h1", "agy");
+        add("p", d.text);
+        if (d.gaps?.length)
+          add("small", "上下文待核实 · " + d.gaps.join(" / "));
+      }
+      if (d.kind === "quota") {
+        const head = add("header");
+        add("h1", "订阅额度", head);
+        const btn = add("button", "刷新", head);
+        btn.type = "button";
+        btn.disabled = !hostReady;
+        btn.onclick = () => {
+          btn.disabled = true;
+          if (localPanel) {
+            void refreshLocal();
+            return;
+          }
+          send({
+            id: ++n,
+            method: "tools/call",
+            params: { name: "agy_quota", arguments: {} },
+          });
+          clearTimeout(refreshTimer);
+          refreshTimer = setTimeout(() => {
+            btn.disabled = false;
+          }, 26000);
+        };
+        for (const p of d.providers) {
+          add("h2", p.name);
+          if (p.error || !p.buckets?.length) {
+            add("p", p.error || "未提供额度窗口");
+            continue;
+          }
+          for (const b of p.buckets) {
+            const row = add("article");
+            const line = add("header", undefined, row);
+            add("span", b.label, line);
+            add(
+              "strong",
+              b.remaining == null ? "未提供" : b.remaining + "% 剩余",
+              line,
+            );
+            if (b.remaining != null) {
+              const bar = add("progress", undefined, row);
+              bar.max = 100;
+              bar.value = b.remaining;
+            }
+            if (b.reset)
+              add(
+                "small",
+                "重置 " + new Date(b.reset).toLocaleString("zh-CN"),
+                row,
+              );
+          }
+        }
+        add("small", "更新 " + new Date(d.checkedAt).toLocaleString("zh-CN"));
+      }
+    }
+    function payload(v) {
+      return v?.structuredContent || v?._meta?.view;
+    }
+    window.addEventListener("message", (event) => {
+      if (event.source !== parent || (origin && event.origin !== origin))
+        return;
+      const m = event.data;
+      if (!m || m.jsonrpc !== "2.0") return;
+      if (m.id === 1 && m.result?.protocolVersion) {
+        if (event.origin && event.origin !== "null") origin = event.origin;
+        hostReady = true;
+        send({ method: "ui/notifications/initialized", params: {} });
+        const btn = main.querySelector("button");
+        if (btn) btn.disabled = false;
+        return;
+      }
+      if (m.method === "ui/notifications/tool-result")
+        render(payload(m.params));
+      else if (m.result) render(payload(m.result));
+      else if (m.error) {
+        const b = main.querySelector("button");
+        if (b) b.disabled = false;
+        add("small", "刷新失败，请重新打开");
+      }
+    });
+    if (window.openai?.toolOutput) render(window.openai.toolOutput);
+    window.addEventListener("openai:set_globals", () => {
+      if (window.openai?.toolOutput) render(window.openai.toolOutput);
+    });
+    if (localPanel) {
+      main.replaceChildren();
+      add("h1", "订阅额度");
+      add("p", "正在读取 agy 和 Codex 的额度…");
+      void refreshLocal();
+    } else
+      send({
+        id: ++n,
+        method: "ui/initialize",
+        params: {
+          protocolVersion: "2026-01-26",
+          appInfo: { name: "codex-agy", version: "0.4.0" },
+          appCapabilities: {},
+        },
+      });
+  </script>
+</html>

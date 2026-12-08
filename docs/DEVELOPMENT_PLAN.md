@@ -1,0 +1,11 @@
+# Design and acceptance criteria
+
+| Component | Design | Acceptance check |
+| --- | --- | --- |
+| Reception | Bind the choice to the project and chat. Use the host hooks to register the current turn. | Opening a chat with a similar title or switching to another project must not inherit the active chat's handoff. |
+| Execution | Codex handles the default work order. A per-chat switch or explicit one-turn request selects agy execution. | Run the same fixture in default, full and restored-default modes. Compare the executor, output file and final reply. |
+| Review | agy reviews the work report and applicable tool records. | Requests for additional work continue in the same user turn. The final reply matches the reviewed text. |
+| Recovery | Retain the pending invocation across host waits. Look for recorded effects after a disconnect. | Interrupted acknowledgement must not cause a completed write to be replayed. |
+| Quota card | Position the overlay using recognizable foreground desktop controls. | Expanding the right sidebar or an image hides the overlay. Returning to the chat restores it without moving keyboard focus. |
+
+The [verification guide](VERIFICATION.md) gives the corresponding commands. The [runtime boundaries](PHASE-1-2.md) describe what those checks establish.
