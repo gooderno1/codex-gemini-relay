@@ -1,5 +1,7 @@
 # Installing Codex Gemini Relay with an AI assistant
 
+[简体中文](AI_INSTALL.zh-CN.md) · English
+
 Use this procedure when the user wants to install version **0.4.0** into their current Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
 
 ## Get the checkout
@@ -48,4 +50,4 @@ Only add `--with-startup` when the user requests a quota card at Windows sign-in
 1. Open **File → New Window** in Codex Desktop and select the chat. A new window loads the slash prompts.
 2. Go to **Settings → Hooks** and review the agy hooks for message registration, tool order, and final reply. Hook approval belongs to the user. The installer never edits hook trust, removes locks, enables billing, or starts a model session.
 
-After the review, send `/agy` in a disposable chat to try reception. [English guide](../README.md) · [中文说明](../README.zh-CN.md)
+After the review, send `/agy` in a disposable chat to try reception. [English guide](../README.en.md) · [中文说明](../README.md)

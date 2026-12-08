@@ -1,5 +1,9 @@
 # Release notes
 
+## 仓库首页
+
+默认首页改为简体中文。完整英文说明保存在 [README.en.md](README.en.md)，AI 安装步骤提供[中文版](docs/AI_INSTALL.zh-CN.md)和[英文版](docs/AI_INSTALL.md)。
+
 ## 0.4.0
 
 Codex Gemini Relay now includes a local installer for AI assistants and human operators. The installer checks prerequisites, reports a machine-readable plan, registers the plugin and verifies the installation. Startup at sign-in is optional. [Release notes](docs/RELEASE-0.4.0.md)
