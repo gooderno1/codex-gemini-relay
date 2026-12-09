@@ -117,6 +117,36 @@ internal sealed class Owner : IWin32Window {
 // transparent layered window so clicks outside it reach the original host.
 internal sealed class PointerButton : Button {
     private bool pressed;
+    internal string SwitchLabel;
+    internal bool SwitchOn, Dark;
+    protected override void OnPaint(PaintEventArgs e) {
+        var g = e.Graphics;
+        g.Clear(BackColor);
+        float s = Font.Size / 12f;
+        int pad = (int)Math.Round(6 * s);
+        var ink = Enabled ? ForeColor : SystemColors.GrayText;
+        var line = Dark ? Color.FromArgb(85, 107, 101) : Color.FromArgb(192, 210, 204);
+        var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        if (SwitchLabel == null) {
+            var box = new RectangleF(1, 1, Width - 3, Height - 3);
+            using (var pen = new Pen(ForeColor, Math.Max(1, s)))
+            using (var edge = QuotaCard.Rounded(box, Text == "?" ? box.Height / 2 : 4 * s)) g.DrawPath(pen, edge);
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, ink, flags | TextFormatFlags.HorizontalCenter);
+            return;
+        }
+        float h = 15 * s, w = 30 * s;
+        var track = new RectangleF(Width - pad - w, (Height - h) / 2, w, h);
+        using (var path = QuotaCard.Rounded(track, h / 2))
+        using (var fill = new SolidBrush(SwitchOn ? (Dark ? Color.FromArgb(58, 140, 116) : Color.FromArgb(22, 104, 85)) : line))
+        using (var thumb = new SolidBrush(Color.White)) {
+            g.FillPath(fill, path);
+            g.FillEllipse(thumb, SwitchOn ? track.Right - h + s : track.Left + s, track.Top + s, h - 2*s, h - 2*s);
+        }
+        var label = new Rectangle(pad, 0, (int)track.Left - 2 * pad, Height);
+        TextRenderer.DrawText(g, SwitchLabel, Font, label, ink, flags | TextFormatFlags.EndEllipsis);
+        using (var pen = new Pen(line)) g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
+    }
     protected override void WndProc(ref Message m) {
         if (m.Msg == 0x21) { m.Result = new IntPtr(3); return; } // MA_NOACTIVATE
         if (m.Msg == 0x201 || m.Msg == 0x203) {
@@ -134,7 +164,7 @@ internal sealed class PointerButton : Button {
     }
 }
 internal sealed class CardHelpButton : Form {
-    internal readonly Button Button = new PointerButton();
+    internal readonly PointerButton Button = new PointerButton();
     internal readonly ToolTip Hint = new ToolTip();
     private Font displayFont;
     internal void ScaleText(float factor) {
@@ -205,7 +235,11 @@ internal sealed class QuotaCard : Form {
     private bool compact;
     private bool dark;
     private readonly bool userSession;
-    private const int ValueWidth = 54, ResetWidth = 74, CompactNameWidth = 55;
+    private const int ValueWidth = 45, ResetWidth = 77, CompactNameWidth = 55, SetupHeight = 28;
+    private bool NeedsSetup { get { return !cardMode.available || cardMode.hint != null; } }
+    private Color Surface { get { return dark ? Color.FromArgb(36, 42, 41) : Color.White; } }
+    private Color Ink { get { return dark ? Color.WhiteSmoke : Color.FromArgb(29, 48, 42); } }
+    private Color Accent { get { return dark ? Color.FromArgb(146, 219, 194) : Color.FromArgb(13, 78, 65); } }
     private static readonly Color ClearKey = Color.Magenta;
     private static readonly Group[] Waiting = new[] {
         new Group { name = "agy", rows = new[] { new Bucket { label = "正在读取…" } } },
@@ -349,7 +383,7 @@ internal sealed class QuotaCard : Form {
     private static readonly Lazy<int> wideHelpHeight = new Lazy<int>(() => MeasureHelpHeight(260));
     private static readonly Lazy<int> narrowHelpHeight = new Lazy<int>(() => MeasureHelpHeight(188));
     private static readonly Lazy<int> firstStepsHeight = new Lazy<int>(() => MeasureHelpHeight(188, true));
-    internal static Rectangle Place(Rectangle host, int dpi, int groups, int rows, out bool small, Rectangle? panel = null, bool help = false, bool firstSteps = false) {
+    internal static Rectangle Place(Rectangle host, int dpi, int groups, int rows, out bool small, Rectangle? panel = null, bool help = false, bool firstSteps = false, bool needsSetup = false) {
         float scale = dpi / 96f;
         int gap = ToPixels(12, scale), edge = ToPixels(8, scale);
         int border = Math.Max(1, ToPixels(1, scale));
@@ -360,6 +394,7 @@ internal sealed class QuotaCard : Form {
         int bottom = panel.HasValue ? panel.Value.Bottom : host.Top + ToPixels(341, scale);
         int top = bottom + gap;
         int wideHeight = 126 + 24 * groups + 21 * rows, narrowHeight = 118 + 40 * groups;
+        if (needsSetup) { wideHeight += SetupHeight; narrowHeight += SetupHeight; }
         if (firstSteps) wideHeight = narrowHeight = firstStepsHeight.Value;
         else if (help) { wideHeight = wideHelpHeight.Value; narrowHeight = narrowHelpHeight.Value; }
         int fullHeight = ToPixels(wideHeight, scale);
@@ -379,15 +414,19 @@ internal sealed class QuotaCard : Form {
     }
     private static int ToPixels(int dip, float scale) { return (int)Math.Round(dip * scale); }
     private static int[] Box(Rectangle r) { return new[] { r.X, r.Y, r.Width, r.Height }; }
-    private void ShowModeButton(CardHelpButton target, Rectangle bounds, string text) {
+    private void ShowModeButton(CardHelpButton target, Rectangle bounds, string label, bool on, string state) {
+        string text = label + (state == null ? "" : " · " + state);
         target.ScaleText(scale);
         if (target.Bounds != bounds) target.Bounds = bounds;
         target.Button.Enabled = cardMode.available && !pendingClick;
+        target.Button.SwitchLabel = label;
+        target.Button.SwitchOn = on;
+        target.Button.Dark = dark;
         target.Button.Text = text;
         target.Button.AccessibleDescription = cardMode.hint == null ? text : text + "。" + cardMode.hint;
         if (target.Hint.GetToolTip(target.Button) != (cardMode.hint ?? "")) target.Hint.SetToolTip(target.Button, cardMode.hint);
-        target.Button.BackColor = dark ? Color.FromArgb(60,65,63) : Color.FromArgb(238,243,240);
-        target.Button.ForeColor = dark ? Color.WhiteSmoke : Color.FromArgb(62,79,73);
+        target.Button.BackColor = Surface;
+        target.Button.ForeColor = Ink;
         if (!target.Visible) target.Show(this);
         Desktop.EnsureAboveOwner(target.Handle, Handle);
     }
@@ -407,22 +446,23 @@ internal sealed class QuotaCard : Form {
         if (!Visible) Show(new Owner(host));
         if (Desktop.EnsureAboveOwner(Handle, host)) {
             if (!showHelp && modeHost != host) ResetIdentity(host);
-            int side = ToPixels(28, scale);
+            int side = ToPixels(23, scale);
             bool attention = !showHelp && cardMode.hint != null;
             bool setup = !showHelp && !cardMode.available;
-            var target = new Rectangle(bounds.Right - side - ToPixels(5, scale), bounds.Top + ToPixels(3, scale), side, side);
+            var target = new Rectangle(bounds.Right - side - ToPixels(8, scale), bounds.Top + ToPixels(6, scale), side, side);
             if (showHelp) updateButton.Hide();
             else {
-                var updateBounds = Rectangle.FromLTRB(bounds.Right - ToPixels(49,scale), target.Top, bounds.Right - ToPixels(5,scale), target.Bottom);
+                var updateBounds = Rectangle.FromLTRB(bounds.Right - ToPixels(50,scale), target.Top, bounds.Right - ToPixels(8,scale), target.Bottom);
                 updateButton.ScaleText(scale);
                 if (updateButton.Bounds != updateBounds) updateButton.Bounds = updateBounds;
-                updateButton.Button.BackColor = dark ? Color.FromArgb(60,65,63) : Color.FromArgb(238,243,240);
-                updateButton.Button.ForeColor = dark ? Color.WhiteSmoke : Color.FromArgb(62,79,73);
+                updateButton.Button.BackColor = Surface;
+                updateButton.Button.ForeColor = Accent;
                 if (!updateButton.Visible) updateButton.Show(this);
                 Desktop.EnsureAboveOwner(updateButton.Handle, Handle);
                 target.X = updateBounds.Left - ToPixels(4,scale) - side;
             }
-            if (attention || setup) target = Rectangle.FromLTRB(bounds.Left + ToPixels(8,scale), target.Top, target.Right, target.Bottom);
+            if (attention || setup) target = new Rectangle(bounds.Left + ToPixels(8,scale), bounds.Top + ToPixels(34,scale),
+                bounds.Width - 2 * ToPixels(8,scale), ToPixels(24,scale));
             helpButton.ScaleText(scale);
             string helpLabel = setup ? "接待设置" : "?";
             if (attention) helpLabel = cardMode.hookState == "unknown" ? "Hooks 未核验" : "Hooks 待启用";
@@ -430,19 +470,21 @@ internal sealed class QuotaCard : Form {
             helpButton.Button.Text = helpLabel;
             helpButton.Button.AccessibleDescription = attention ? cardMode.hint : "展开或收起 agy 使用说明";
             if (helpButton.Bounds != target) helpButton.Bounds = target;
-            helpButton.Button.BackColor = attention ? (dark ? Color.FromArgb(98,67,22) : Color.FromArgb(255,230,175)) : (dark ? Color.FromArgb(60,65,63) : Color.FromArgb(238,243,240));
-            helpButton.Button.ForeColor = dark ? Color.WhiteSmoke : Color.FromArgb(62,55,42);
+            helpButton.Button.BackColor = attention ? (dark ? Color.FromArgb(98,67,22) : Color.FromArgb(255,239,205)) : Surface;
+            helpButton.Button.ForeColor = attention ? (dark ? Color.WhiteSmoke : Color.FromArgb(102,65,19)) : Accent;
             if (!helpButton.Visible) helpButton.Show(this);
             Desktop.EnsureAboveOwner(helpButton.Handle, Handle);
             if (showHelp) { modeButton.Hide(); fullExecutionButton.Hide(); }
             else {
                 int inset = ToPixels(8,scale);
-                var modeBounds = new Rectangle(bounds.Left + inset,bounds.Top + ToPixels(32,scale),
+                var modeBounds = new Rectangle(bounds.Left + inset,bounds.Top + ToPixels(33 + (NeedsSetup ? SetupHeight : 0),scale),
                     bounds.Width - 2 * inset,ToPixels(28,scale));
-                ShowModeButton(modeButton, modeBounds, cardMode.label ?? (cardMode.available ? "本聊天由 agy 接待   "+(cardMode.active ? "● 开" : "○ 关") : "当前聊天待识别"));
+                ShowModeButton(modeButton, modeBounds, cardMode.label ?? (cardMode.available ? "本聊天由 agy 接待" : "当前聊天待识别"),
+                    cardMode.active, cardMode.available ? (cardMode.active ? "开" : "关") : null);
                 modeBounds.Offset(0,ToPixels(29,scale));
-                string executionState = cardMode.fullExecution ? (cardMode.active ? "● 开" : "待启用") : "○ 关";
-                ShowModeButton(fullExecutionButton, modeBounds, "agy 全量执行   " + (cardMode.available ? executionState : "—"));
+                bool waiting = cardMode.available && cardMode.fullExecution && !cardMode.active;
+                ShowModeButton(fullExecutionButton, modeBounds, waiting ? "全量执行 · 待启用" : "agy 全量执行",
+                    cardMode.fullExecution && cardMode.active, cardMode.available ? (waiting ? null : cardMode.fullExecution ? "开" : "关") : null);
             }
             return true;
         }
@@ -539,12 +581,12 @@ internal sealed class QuotaCard : Form {
         scale = dpi / 96f;
         var panel = panelMonitor.Read(host, area, dpi, out anchorMode, out view);
         var bounds = view == ChatSurface.Conversation ?
-            Place(area, dpi, Groups.Length, Groups.Sum(g => g.rows.Length), out compact, panel, showHelp) : Rectangle.Empty;
+            Place(area, dpi, Groups.Length, Groups.Sum(g => g.rows.Length), out compact, panel, showHelp, false, NeedsSetup) : Rectangle.Empty;
         shortHelp = bounds.IsEmpty && showHelp && view == ChatSurface.Conversation;
         if (shortHelp) bounds = Place(area, dpi, Groups.Length, Groups.Sum(g => g.rows.Length), out compact, panel, true, true);
         if (bounds.IsEmpty && shortHelp) {
             showHelp = false;
-            bounds = Place(area, dpi, Groups.Length, Groups.Sum(g => g.rows.Length), out compact, panel);
+            bounds = Place(area, dpi, Groups.Length, Groups.Sum(g => g.rows.Length), out compact, panel, false, false, NeedsSetup);
         }
         string reason = Present(host, bounds, view, anchorMode);
         if (reason == null && !showHelp) ProbeMode(null);
@@ -589,7 +631,7 @@ internal sealed class QuotaCard : Form {
         return group.rows.Where(r => r.value.HasValue).OrderBy(r => r.value.Value)
             .ThenBy(r => r.reset == null).ThenBy(r => r.reset, StringComparer.Ordinal).FirstOrDefault();
     }
-    private static GraphicsPath Rounded(RectangleF rect, float radius) {
+    internal static GraphicsPath Rounded(RectangleF rect, float radius) {
         float d = 2 * radius;
         var p = new GraphicsPath();
         p.AddArc(rect.Left, rect.Top, d, d, 180, 90);
@@ -622,6 +664,7 @@ internal sealed class QuotaCard : Form {
         }
         return rowY;
     }
+    private static float TitleWidth(float width) { return width - (width >= 226 ? 131 : 93); }
     protected override void OnPaint(PaintEventArgs e) {
         var g = e.Graphics;
         g.Clear(ClearKey);
@@ -631,11 +674,12 @@ internal sealed class QuotaCard : Form {
         g.SmoothingMode = SmoothingMode.None;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         float w = ClientSize.Width / scale, h = ClientSize.Height / scale;
-        var ink = dark ? Color.WhiteSmoke : Color.FromArgb(36, 41, 43);
+        var ink = Ink;
         var muted = dark ? Color.Silver : Color.FromArgb(94, 101, 104);
-        var accent = dark ? Color.FromArgb(130, 213, 188) : Color.FromArgb(36, 114, 93);
-        using (var bg = new SolidBrush(dark ? Color.FromArgb(39, 42, 43) : Color.FromArgb(253, 254, 253)))
-        using (var border = new Pen(dark ? Color.FromArgb(73, 78, 79) : Color.FromArgb(216, 222, 220)))
+        var accent = Accent;
+        var band = dark ? Color.FromArgb(45, 62, 56) : Color.FromArgb(233, 242, 238);
+        using (var bg = new SolidBrush(Surface))
+        using (var border = new Pen(accent))
         using (var outline = Rounded(new RectangleF(1, 1, w - 2, h - 2), 11)) {
             g.FillPath(bg, outline);
             g.DrawPath(border, outline);
@@ -645,23 +689,23 @@ internal sealed class QuotaCard : Form {
             HelpRows(g, w, ink, true, shortHelp);
             return;
         }
-        float y = compact ? 109 : 112;
-        float valueX = w - 14 - ValueWidth, resetX = valueX - ResetWidth - 2;
+        float offset = NeedsSetup ? SetupHeight : 0;
+        float y = (compact ? 112 : 115) + offset;
+        float resetWidth = !compact && w < 280 ? 72 : ResetWidth;
+        float valueX = w - 11 - ValueWidth, resetX = valueX - resetWidth - 2;
+        Label(g, "订阅额度", 9, 3, TitleWidth(w), 28, 16, accent, true, false);
+        DateTime at;
+        if (w >= 226 && data != null && DateTime.TryParse(data.@checked, out at))
+            Label(g, at.ToLocalTime().ToString("HH:mm"), w - 125, 3, 44, 28, 11, muted, false, true);
+        using (var tint = new SolidBrush(band))
+            g.FillRectangle(tint, 7, 93 + offset, w - 14, 19);
         if (compact) {
-            Label(g, "最低剩余", 10, 91, w - 72, 18, 10, muted, false, false);
-            Label(g, "手动重置", w - 62, 91, 52, 18, 10, muted, false, true);
-        }
-        if (cardMode.available && cardMode.hint == null) {
-            Label(g, "订阅额度", 8, 7, 66, 26, 15, ink, true, false);
-            DateTime at;
-            string time = data != null && DateTime.TryParse(data.@checked, out at) ? at.ToLocalTime().ToString("HH:mm") : "";
-            float timeX = Math.Max(74, w - 126);
-            Label(g, time, timeX, 7, w - 83 - timeX, 26, 11, muted, false, true);
-        }
-        if (!compact) {
-            Label(g, "额度窗口", 14, 92, resetX - 19, 17, 10, muted, false, false);
-            Label(g, "下次重置", resetX, 92, ResetWidth, 17, 10, muted, false, false);
-            Label(g, "剩余", valueX, 92, ValueWidth, 17, 10, muted, false, true);
+            Label(g, "最低剩余", 10, 93 + offset, w - 72, 19, 10, muted, false, false);
+            Label(g, "手动重置", w - 62, 93 + offset, 52, 19, 10, muted, false, true);
+        } else {
+            Label(g, "额度窗口", 11, 93 + offset, resetX - 14, 19, 10, muted, false, false);
+            Label(g, "下次重置", resetX, 93 + offset, resetWidth, 19, 10, muted, false, false);
+            Label(g, "剩余", valueX, 93 + offset, ValueWidth, 19, 10, muted, false, true);
         }
         foreach (var group in Groups) {
             if (compact) {
@@ -673,14 +717,16 @@ internal sealed class QuotaCard : Form {
                 y += 40;
                 continue;
             }
-            Label(g, group.name, 14, y, w - 90, 23, 14, ink, true, false);
+            using (var tint = new SolidBrush(band)) g.FillRectangle(tint, 7, y + 1, w - 14, 21);
+            Label(g, group.name, 11, y, 62, 23, 14, accent, true, false);
             Label(g, ManualResets(group, false), 75, y, w - 90, 23, 11, muted, false, true);
             y += 24;
             foreach (var row in group.rows) {
-                Label(g, row.label, 15, y, resetX - 20, 21, 12, muted, false, false);
-                Label(g, ResetAt(row.reset), resetX, y, ResetWidth, 21, 11, muted, false, false);
+                Label(g, row.label, 11, y, resetX - 13, 21, w < 280 ? 11 : 12, ink, false, false);
+                Label(g, ResetAt(row.reset), resetX, y, resetWidth, 21, 11, muted, false, false);
                 Label(g, Percent(row.value), valueX, y, ValueWidth, 21, 13, accent, true, true);
                 y += 21;
+                using (var rule = new Pen(band)) g.DrawLine(rule, 9, y, w - 9, y);
             }
         }
         paintedAt = data == null ? null : data.@checked;
@@ -760,6 +806,7 @@ internal sealed class QuotaCard : Form {
             bool numericColumnsFit, helpFits;
             using (var bitmap = new Bitmap(378, 279))
             using (var graphics = Graphics.FromImage(bitmap))
+            using (var titleFont = new Font("Microsoft YaHei UI", 16, FontStyle.Bold, GraphicsUnit.Pixel))
             using (var percentFont = new Font("Microsoft YaHei UI", 13, FontStyle.Bold, GraphicsUnit.Pixel))
             using (var resetFont = new Font("Microsoft YaHei UI", 11, FontStyle.Regular, GraphicsUnit.Pixel)) {
                 graphics.ScaleTransform(1.25f, 1.25f);
@@ -776,6 +823,9 @@ internal sealed class QuotaCard : Form {
                         Rectangle box = Place(area, dpi, 2, 5, out small, panel, true);
                         graphics.ResetTransform();
                         graphics.ScaleTransform(factor, factor);
+                        float headerSpace = TitleWidth(box.Width/factor);
+                        if (graphics.MeasureString("订阅额度", titleFont).Width > headerSpace)
+                            throw new InvalidOperationException("额度卡标题空间不足：" + dpi + " DPI / " + panelWidth);
                         float needed = HelpRows(graphics, box.Width/factor, Color.Black, false) + 4;
                         if (box.IsEmpty || needed > box.Height/factor) {
                             Console.Error.WriteLine("Help height at {0} DPI, width {1}: needs {2}, got {3}", dpi, panelWidth, needed, box.Height/factor);
@@ -811,9 +861,11 @@ internal sealed class QuotaCard : Form {
                                 hint = state == "ready" ? null : "设置 → Hooks"};
                             card.Follow(fixture.Handle, area);
                             foreach (var control in new[] {card.modeButton,card.fullExecutionButton,card.helpButton,card.updateButton}) {
-                                Size needed = control.Button.GetPreferredSize(Size.Empty);
-                                Size line = TextRenderer.MeasureText(control.Button.Text, control.Button.Font, Size.Empty, TextFormatFlags.SingleLine);
-                                needed.Width = Math.Max(needed.Width, line.Width + ToPixels(4,card.scale));
+                                var button = control.Button;
+                                Size needed = TextRenderer.MeasureText(button.SwitchLabel ?? button.Text, button.Font, Size.Empty,
+                                    TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                                needed.Width += ToPixels(button.SwitchLabel == null ? 4 : 48, card.scale);
+                                needed.Height += ToPixels(2, card.scale);
                                 if (!card.Bounds.Contains(control.Bounds) || needed.Width > control.Button.Width || needed.Height > control.Button.Height) {
                                     Console.Error.WriteLine("Control {0} at {1} DPI needs {2}, has {3}", control.Button.Text, dpi, needed, control.Button.Size);
                                     controlsFit = false;

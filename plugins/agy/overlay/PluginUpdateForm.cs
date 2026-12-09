@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -22,34 +23,140 @@ internal sealed class PluginUpdateForm : Form {
         public string cardNotice { get; set; }
     }
 
-    private readonly Label heading = new Label { Dock = DockStyle.Top, Height = 32 };
-    private readonly TextBox detail = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
-        BorderStyle = BorderStyle.None, ScrollBars = ScrollBars.Vertical, TabStop = false, AccessibleName = "版本与更新结果" };
-    private readonly Button check = new Button { Text = "重新检查", AutoSize = true };
-    private readonly Button install = new Button { AutoSize = true, Visible = false };
+    private readonly Color accent = SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(0, 104, 98);
+    private readonly Color muted = SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(84, 100, 98);
+    private readonly Font bodyFont = new Font("Microsoft YaHei UI", 10);
+    private readonly Font headingFont = new Font("Microsoft YaHei UI", 17, FontStyle.Bold);
+    private readonly Font valueFont = new Font("Segoe UI", 20, FontStyle.Bold);
+    private readonly Font symbolFont = new Font("Segoe UI Symbol", 20, FontStyle.Bold);
+    private readonly Label heading = new Label { Dock = DockStyle.Top, Height = 37 };
+    private readonly Label symbol = new Label { Anchor = AnchorStyles.Top | AnchorStyles.Left, Size = new Size(45, 45), TextAlign = ContentAlignment.MiddleCenter };
+    private readonly Label current = new Label { Text = "—", AccessibleName = "当前版本" };
+    private readonly Label latest = new Label { Text = "—", AccessibleName = "最新正式版" };
+    private readonly Label detail = new Label { AutoSize = true, Dock = DockStyle.Top, AccessibleName = "更新结果" };
+    private readonly Panel notes = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+    private readonly ContextMenuStrip noteMenu = new ContextMenuStrip();
+    private readonly Button check = new Button { Text = "重新检查" };
+    private readonly Button install = new Button { Visible = false };
     private string target;
     private bool busy, installing;
 
     internal PluginUpdateForm() {
         Text = "Codex Gemini Relay · 插件更新";
-        Font = SystemFonts.MessageBoxFont;
-        AutoScaleMode = AutoScaleMode.Font;
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Font = bodyFont;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(430, 230);
-        MinimumSize = new Size(330, 240);
-        Padding = new Padding(16);
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
+        ClientSize = new Size(480, 258);
+        MinimumSize = new Size(370, 292);
+        BackColor = SystemColors.Window;
+        ForeColor = SystemColors.WindowText;
+        ShowIcon = false;
+
+        var main = new Panel { Dock = DockStyle.Fill, Padding = new Padding(22, 18, 22, 0) };
+        var header = new TableLayoutPanel { Dock = DockStyle.Top, Height = 80, ColumnCount = 2, RowCount = 1 };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        symbol.Margin = new Padding(0, 8, 0, 0);
+        symbol.Font = symbolFont;
+        symbol.ForeColor = SystemInformation.HighContrast ? SystemColors.HighlightText : Color.White;
+        symbol.Resize += delegate {
+            if (symbol.Width < 1 || symbol.Height < 1) return;
+            using (var path = new GraphicsPath()) {
+                path.AddEllipse(symbol.ClientRectangle);
+                var old = symbol.Region;
+                symbol.Region = new Region(path);
+                if (old != null) old.Dispose();
+            }
+        };
+        var titles = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        heading.Font = headingFont;
+        var brand = new Label { Text = "Codex Gemini Relay", Dock = DockStyle.Top, Height = 23, ForeColor = muted };
+        titles.Controls.Add(brand);
+        titles.Controls.Add(heading);
+        header.Controls.Add(symbol, 0, 0);
+        header.Controls.Add(titles, 1, 0);
+
+        var versions = new TableLayoutPanel { Dock = DockStyle.Top, Height = 86, ColumnCount = 3, RowCount = 1,
+            BackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(233, 242, 240) };
+        versions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        versions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 1));
+        versions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        versions.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        versions.Controls.Add(VersionColumn("当前版本", current, ForeColor), 0, 0);
+        versions.Controls.Add(new Panel { Dock = DockStyle.Fill, BackColor = SystemColors.ControlDark, Margin = new Padding(0, 14, 0, 14) }, 1, 0);
+        versions.Controls.Add(VersionColumn("最新正式版", latest, accent), 2, 0);
+        notes.Padding = new Padding(0, 6, 0, 0);
+        detail.ForeColor = muted;
+        noteMenu.Items.Add("复制说明", null, delegate { if (detail.Text.Length > 0) Clipboard.SetText(detail.Text); });
+        detail.ContextMenuStrip = noteMenu;
+        notes.Controls.Add(detail);
+        notes.Resize += delegate { detail.MaximumSize = new Size(Math.Max(1, notes.ClientSize.Width - SystemInformation.VerticalScrollBarWidth), 0); };
+        main.Controls.Add(notes);
+        main.Controls.Add(versions);
+        main.Controls.Add(header);
+
+        var footer = new Panel { Dock = DockStyle.Bottom, Height = 61, Padding = new Padding(20, 0, 20, 0) };
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, 10, 0, 0) };
+        StyleAction(check, false);
+        StyleAction(install, true);
         actions.Controls.Add(install);
         actions.Controls.Add(check);
-        Controls.Add(detail);
-        Controls.Add(heading);
-        Controls.Add(actions);
+        footer.Controls.Add(actions);
+        footer.Controls.Add(new Panel { Height = 1, Dock = DockStyle.Top, BackColor = SystemColors.ControlLight });
+        Controls.Add(main);
+        Controls.Add(footer);
+        ResumeLayout(true);
         check.Click += async delegate { await Run(null); };
         install.Click += async delegate { if (target != null) await Run(target); };
         Shown += async delegate { await Run(null); };
         FormClosing += delegate(object sender, FormClosingEventArgs e) {
             if (installing && e.CloseReason == CloseReason.UserClosing) e.Cancel = true;
         };
+    }
+
+    private Panel VersionColumn(string name, Label value, Color color) {
+        var panel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(18, 10, 8, 6), Margin = Padding.Empty };
+        var caption = new Label { Text = name, Dock = DockStyle.Top, Height = 24, ForeColor = muted };
+        value.Font = valueFont;
+        value.ForeColor = color;
+        value.Dock = DockStyle.Fill;
+        panel.Controls.Add(value);
+        panel.Controls.Add(caption);
+        return panel;
+    }
+
+    private void StyleAction(Button button, bool primary) {
+        button.FlatStyle = FlatStyle.Flat;
+        button.FlatAppearance.BorderColor = primary ? accent : SystemColors.ControlDark;
+        button.BackColor = primary ? accent : BackColor;
+        button.ForeColor = primary ? SystemColors.HighlightText : ForeColor;
+        button.AutoSize = true;
+        button.MinimumSize = new Size(98, 36);
+        button.Padding = new Padding(9, 1, 9, 1);
+        button.Margin = new Padding(8, 0, 0, 0);
+    }
+
+    private void SetStatus(string title, string mark, bool error = false) {
+        heading.Text = title;
+        symbol.Text = mark;
+        symbol.BackColor = SystemInformation.HighContrast ? accent : error ? Color.FromArgb(158, 72, 41) : Color.FromArgb(48, 132, 75);
+    }
+
+    private void ShowNote(string text) {
+        detail.Text = text;
+        notes.Visible = text.Length != 0;
+        if (text.Length == 0 || !IsHandleCreated) return;
+        int needed = detail.GetPreferredSize(new Size(detail.MaximumSize.Width, 0)).Height + notes.Padding.Vertical + 8;
+        int growth = needed - notes.ClientSize.Height;
+        if (growth > 0) Height = Math.Min(Screen.FromControl(this).WorkingArea.Height, Height + growth);
+    }
+
+    protected override void Dispose(bool disposing) {
+        base.Dispose(disposing);
+        if (disposing) { bodyFont.Dispose(); headingFont.Dispose(); valueFont.Dispose(); symbolFont.Dispose(); noteMenu.Dispose(); }
     }
 
     private static string ReadOutput(string binary, string args, string cwd, int timeout, out int exitCode) {
@@ -99,35 +206,39 @@ internal sealed class PluginUpdateForm : Form {
         installing = version != null;
         install.Visible = false;
         check.Enabled = false;
-        heading.Text = installing ? "正在安装 " + version : "正在检查正式版…";
-        detail.Text = installing ? "正在更新插件并验证安装结果，请稍候。" : "";
+        SetStatus(installing ? "正在安装 " + version : "正在检查正式版…", installing ? "↓" : "↻");
+        ShowNote(installing ? "正在更新插件并验证安装结果，请稍候。" : "");
         try {
             var result = await Task.Run(() => Request(version));
             if (IsDisposed) return;
             target = null;
-            detail.Text = "已安装  " + result.installed + Environment.NewLine + "最新正式版  " + result.latest;
+            current.Text = result.installed;
+            latest.Text = result.latest;
+            var message = new StringBuilder();
             switch (result.status) {
                 case "available":
                     if (!Regex.IsMatch(result.latest ?? "", @"^\d+\.\d+\.\d+$")) throw new IOException("正式版版本号无效。");
                     target = result.latest;
-                    heading.Text = "有新版本可用";
+                    SetStatus("发现新版本", "↓");
                     break;
                 case "updated":
-                    heading.Text = "已更新至 " + result.installed;
-                    detail.AppendText(Environment.NewLine + "在 Codex 选择「文件 → 新建窗口」加载新版。");
+                    SetStatus("已更新至 " + result.installed, "✓");
+                    if (result.hooks == null || !(result.hooks.hint ?? "").Contains("文件 → 新建窗口"))
+                        message.AppendLine("在 Codex 选择「文件 → 新建窗口」加载新版。");
                     break;
-                case "current": heading.Text = "已是最新正式版"; break;
-                case "ahead": heading.Text = "本机版本高于最新正式版"; break;
+                case "current": SetStatus("已是最新正式版", "✓"); break;
+                case "ahead": SetStatus("本机版本高于最新正式版", "✓"); break;
                 default: throw new IOException("无法识别更新结果，请重新检查。");
             }
-            if (result.hooks != null) detail.AppendText(Environment.NewLine +
+            if (result.hooks != null) message.AppendLine(
                 (result.hooks.hint ?? (result.hooks.status == "ready" ? "三项 agy Hooks 已就绪。" : "三项 agy Hooks 尚未核验。")));
-            if (!String.IsNullOrEmpty(result.cardNotice)) detail.AppendText(Environment.NewLine + result.cardNotice);
+            if (!String.IsNullOrEmpty(result.cardNotice)) message.AppendLine(result.cardNotice);
+            ShowNote(message.ToString().TrimEnd());
         } catch (Exception error) {
             if (IsDisposed) return;
             target = version;
-            heading.Text = installing ? "更新未完成" : "检查更新失败";
-            detail.Text = error.Message;
+            SetStatus(installing ? "更新未完成" : "检查更新失败", "!", true);
+            ShowNote(error.Message);
         } finally {
             busy = false;
             installing = false;
