@@ -4,13 +4,14 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { executable, exec } from "../plugins/agy/lib/process.mjs";
 import { subscriptionOnly } from "../plugins/agy/lib/antigravity.mjs";
+import { hookStatus, setupHint } from "../plugins/agy/lib/routing.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const market = "codex-agy-local";
 const plugin = "agy@" + market;
 const desktop = "scripts/install-desktop-skill.mjs";
 const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url)));
-const manual = ["Open a new Codex Desktop window.", "Review the three agy hooks yourself in Settings > Hooks."];
+const manual = ["文件 → 新建窗口 / File → New Window", "设置 → Hooks / Settings → Hooks：逐项审阅并启用 3 项 agy Hooks，再在目标聊天复查。"];
 const flags = ["--check", "--dry-run", "--json", "--with-startup", "--skip-verify"];
 const codexHome = () => process.env.CODEX_HOME || path.join(homedir(), ".codex");
 
@@ -83,7 +84,7 @@ async function run(binary, args) {
 }
 
 const system = { platform: process.platform, node: process.versions.node, sqlite: () => import("node:sqlite"),
-  subscription: subscriptionOnly, findTool, fileStatus, run, sameRoot };
+  subscription: subscriptionOnly, findTool, fileStatus, run, sameRoot, hookStatus };
 
 export async function install(argv, host = system) {
   const steps = [];
@@ -91,7 +92,8 @@ export async function install(argv, host = system) {
   const blocked = () => steps.some(s => s.status === "blocked" || s.status === "failed");
   const checking = argv.includes("--check"), preview = argv.includes("--dry-run");
   const mode = checking ? "check" : preview ? "dry-run" : "install";
-  const done = () => ({ version, mode, ok: !blocked(), steps, manualSteps: manual });
+  let hooks = {status:"not_checked", hint:"自动接待尚未核验。" + setupHint};
+  const done = () => ({ version, mode, ok: !blocked(), steps, hooks, manualSteps: manual });
   if (argv.some(arg => !flags.includes(arg)) || (checking && preview)) {
     add("arguments", "blocked", "INVALID_OPTIONS", "Choose at most one of --check and --dry-run. Supported: " + flags.join(", "));
     return done();
@@ -159,16 +161,24 @@ export async function install(argv, host = system) {
       add(id, "completed");
     } catch { add(id, "failed", "STEP_FAILED", "Inspect this step locally. Resolve the failure and rerun --check before retrying; keep host trust and locks intact."); }
   }
+  if (mode === "install" && !blocked()) hooks = await host.hookStatus(process.cwd(), undefined, true);
   return done();
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const args = process.argv.slice(2);
-  const result = await install(args);
-  if (args.includes("--json")) console.log(JSON.stringify(result));
-  else {
-    for (const step of result.steps) console.log([step.id, step.status, step.code, step.remedy].filter(Boolean).join(" | "));
-    console.log(result.manualSteps.join("\n"));
+  if (args.includes("--check-hooks") && args.every(arg => ["--check-hooks","--json"].includes(arg))) {
+    const hooks = await hookStatus(process.cwd(), undefined, true);
+    console.log(args.includes("--json") ? JSON.stringify({hooks}) : hooks.hint || "三项 agy Hooks 已就绪。发送 /agy 开启本聊天接待。");
+    if (hooks.status !== "ready") process.exitCode = 1;
+  } else {
+    const result = await install(args);
+    if (args.includes("--json")) console.log(JSON.stringify(result));
+    else {
+      for (const step of result.steps) console.log([step.id, step.status, step.code, step.remedy].filter(Boolean).join(" | "));
+      console.log(result.manualSteps.join("\n"));
+      console.log("自动接待 Hooks | " + result.hooks.status + " | " + (result.hooks.hint || "三项已就绪。发送 /agy 开启本聊天接待。"));
+    }
+    if (!result.ok) process.exitCode = 1;
   }
-  if (!result.ok) process.exitCode = 1;
 }

@@ -2,7 +2,15 @@
 
 简体中文 · [English](AI_INSTALL.md)
 
-在 Windows 上安装 `0.4.0` 时，助手可以检查环境、注册本地插件市场、安装插件并跑测试。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
+在 Windows 上安装 `0.4.1` 时，助手可以检查环境、注册本地插件市场、安装插件并跑测试。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
+
+## 回答「现在能用了吗？」
+
+在目标聊天调用 `agy_status` 并传入 `{"refresh":true}`。如果助手还没有这个工具，在目标项目目录用 Node 运行本仓库的 `scripts/install.mjs --check-hooks --json`（脚本路径可用绝对路径）。读取 `hooks.status` 并检查每一项。
+
+- `action_required` 时说明哪些 Hook 缺失、关闭或待审阅，请用户按下方桌面步骤启用。
+- `unknown` 或 `not_checked` 时说明自动接待尚未核验。安装器的 `ok` 只表示该次命令执行成功。
+- `ready` 时可报告三项 Hooks 已就绪。若聊天尚未接待，发送 `/agy`，再发一句普通消息。收到 agy 回执后，才可报告这个聊天已实测可用。
 
 ## 选定安装目录
 
@@ -13,7 +21,7 @@ git clone https://github.com/gooderno1/codex-gemini-relay.git
 cd codex-gemini-relay
 ```
 
-确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `0.4.0`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
+确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `0.4.1`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
 
 ## 检查、安装和复查
 
@@ -27,6 +35,12 @@ cd codex-gemini-relay
 | `node scripts/install.mjs --check --json` | 确认 `marketplace`、`plugin`、`desktop` 都为 `ready`。Hooks 信任状态需另行检查。 |
 
 只有用户要求登录 Windows 时启动额度卡，才加 `--with-startup`。若用户选择 `--skip-verify`，交付时说明跳过了测试。
+
+## 更新已有安装
+
+从 `codex plugin marketplace list --json` 读取 `codex-agy-local` 的 `root`，在该目录执行 `node scripts/update.mjs --check --json`。只询问版本时，报告 `installed`、`latest` 和 `status`。用户要求更新时，执行 `node scripts/update.mjs --json`。0.4.0 首次升级按[首页的引导](../README.md#更新已安装的插件)取得更新器。
+
+更新成功后报告前后版本、`hooks` 和返回的额度卡提示，请用户新建 Codex 窗口加载插件。`ahead` 表示本机版本高于最新正式版。`error` 的 `message` 给出处理方式，修复后可重跑。
 
 ## 遇到冲突
 

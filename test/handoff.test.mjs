@@ -8,7 +8,7 @@ import { rootKey } from "../plugins/agy/lib/history.mjs";
 import { registry, changeFrontdesk, frontdeskMode, claim, saveReply } from "../plugins/agy/lib/registry.mjs";
 import { flow, admit, bindUser, finalReceipt, assignWork, executionEvents, newEvidence, parseDecision, askDecision } from "../plugins/agy/lib/workflow.mjs";
 import { route } from "../plugins/agy/hook.mjs";
-import { hasRoutingHooks } from "../plugins/agy/lib/routing.mjs";
+import { hasRoutingHooks, hookStatus } from "../plugins/agy/lib/routing.mjs";
 
 async function fixture(t) {
   const dir=mkdtempSync(path.join(tmpdir(),"agy-flow-test-"));
@@ -96,6 +96,20 @@ test("only the three enabled trusted hooks of the same plugin qualify",()=>{
   assert.equal(hasRoutingHooks([{hooks}]),true);
   for (const changed of [{enabled:false},{trustStatus:"untrusted"},{pluginId:"other"}])
     assert.equal(hasRoutingHooks([{hooks:[hooks[0],hooks[1],{...hooks[2],...changed}]}]),false);
+});
+test("readiness distinguishes missing, disabled and unreviewed hooks from an unreadable host", async () => {
+  const pluginId = "agy@codex-agy-local";
+  const hooks = [
+    {pluginId, eventName:"userPromptSubmit", enabled:true, trustStatus:"untrusted"},
+    {pluginId, eventName:"preToolUse", enabled:false, trustStatus:"trusted"},
+    {pluginId:"other", eventName:"stop", enabled:true, trustStatus:"trusted"}
+  ];
+  const rpc = {request:async () => ({data:[{hooks}]})};
+  const pending = await hookStatus("fixture", rpc, true);
+  assert.equal(pending.status, "action_required");
+  assert.deepEqual(pending.checks.map(c => c.status), ["review_required","disabled","missing"]);
+  rpc.request = async () => { throw Error("unavailable"); };
+  assert.equal((await hookStatus("fixture", rpc, true)).status, "unknown");
 });
 test("malformed agy decisions cannot become a final or an executable instruction",async()=>{
   assert.equal(parseDecision("请 Codex 做这件事"),null);

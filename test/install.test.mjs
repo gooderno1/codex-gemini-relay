@@ -7,19 +7,21 @@ import { promisify } from "node:util";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { install } from "../scripts/install.mjs";
+import pkg from "../package.json" with {type:"json"};
 
 function fixture(overrides = {}) {
   let registered = false, installed = false, copied = false;
   const writes = [];
   const host = {
     platform: "win32", node: "24.0.0", sqlite: async () => {}, subscription: async () => {},
+    hookStatus: async () => ({status:"action_required", hint:"设置 → Hooks"}),
     findTool: async name => name, sameRoot: async () => true,
     fileStatus: async () => ({ market: registered ? "ready" : "missing", plugin: installed ? "ready" : "needed" }),
     async run(binary, args) {
       const command = args.join(" ");
       if (command.endsWith("--inspect")) return JSON.stringify(Array(4).fill(copied ? "ready" : "missing"));
       if (command === "plugin marketplace list --json") return JSON.stringify({ marketplaces: registered ? [{ name: "codex-agy-local", root: "fixture" }] : [] });
-      if (command === "plugin list --marketplace codex-agy-local --json") return JSON.stringify({ installed: installed ? [{ pluginId: "agy@codex-agy-local", installed: true, enabled: true, version: "0.4.0" }] : [] });
+      if (command === "plugin list --marketplace codex-agy-local --json") return JSON.stringify({ installed: installed ? [{ pluginId: "agy@codex-agy-local", installed: true, enabled: true, version: pkg.version }] : [] });
       writes.push(command);
       if (command.startsWith("plugin marketplace add ")) registered = true;
       else if (command.startsWith("plugin add ")) installed = true;
@@ -36,6 +38,7 @@ test("check and dry-run report without writes; dry-run lists optional startup on
   for (const mode of ["--check", "--dry-run"]) {
     const result = await install([mode, "--json"], host);
     assert.equal(result.ok, true);
+    assert.equal(result.hooks.status, "not_checked");
     assert.equal(result.steps.some(s => s.id === "configure-startup"), false);
     assert.equal(result.steps.some(s => s.id === "register-marketplace" && s.status === "planned"), mode === "--dry-run");
   }
@@ -47,7 +50,9 @@ test("check and dry-run report without writes; dry-run lists optional startup on
 
 test("apply and reapply: one registration, one plugin install, one copy; default verification on each run", async () => {
   const { host, writes } = fixture();
-  assert.ok((await install([], host)).ok);
+  const installed = await install([], host);
+  assert.ok(installed.ok);
+  assert.equal(installed.hooks.status, "action_required");
   assert.ok((await install([], host)).ok);
   assert.equal(writes.length, 5);
   assert.deepEqual(writes.slice(1), ["plugin add agy@codex-agy-local --json", "scripts/install-desktop-skill.mjs", "npm test", "npm test"]);

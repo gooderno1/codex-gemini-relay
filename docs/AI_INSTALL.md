@@ -2,7 +2,15 @@
 
 [简体中文](AI_INSTALL.zh-CN.md) · English
 
-Use this procedure when the user wants to install version **0.4.0** into their current Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
+Use this procedure when the user wants to install version **0.4.1** into their current Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
+
+## Answering “Can I use it now?”
+
+Call `agy_status` with `{"refresh":true}` in the target chat. If the tool is unavailable, run Node with the checkout’s absolute path to `scripts/install.mjs` and arguments `--check-hooks --json` from the target project. Read `hooks.status` and the individual checks.
+
+- For `action_required`, identify missing, disabled or unreviewed hooks and give the desktop steps below.
+- For `unknown` or `not_checked`, report automatic reception as unverified. Installer `ok` covers the command only.
+- For `ready`, report that all three hooks are enabled and trusted. Send `/agy` in the target chat and follow with an ordinary message. Confirm end-to-end reception once agy replies.
 
 ## Get the checkout
 
@@ -31,9 +39,15 @@ node scripts/install.mjs --check --json
 - **Install** confirms the marketplace with the CLI, registers the checkout if needed, installs `agy@codex-agy-local`, and installs the desktop entries. It then runs the project's `npm test` suite. An up-to-date installation skips the copy and registration steps.
 - **Post-check** should show `ready` for marketplace, plugin and desktop entries. Report the test result and manual steps separately. A passing file check cannot verify desktop hook trust, sign-in, quota availability or an actual model response.
 
-The JSON fields are `version`, `mode`, `ok`, `steps` and `manualSteps`. Each step contains `id`, `status`, `code` and `remedy`. An exit code of 1 or `ok: false` means stop and inspect the failed or blocked step. A successful check with `needed` means that installation can proceed. A successful install has completed the selected actions.
+The JSON fields are `version`, `mode`, `ok`, `steps`, `hooks` and `manualSteps`. Each step contains `id`, `status`, `code` and `remedy`. An exit code of 1 or `ok: false` means stop and inspect the failed or blocked step. A successful check with `needed` means that installation can proceed. A successful install has completed the selected actions.
 
 Only add `--with-startup` when the user requests a quota card at Windows sign-in. Use `--skip-verify` if the user elects to skip the test suite, and report the skipped verification.
+
+## Updating an installation
+
+Find the `root` for `codex-agy-local` in `codex plugin marketplace list --json`. Run `node scripts/update.mjs --check --json` there for the installed and latest stable versions. For an update request, run `node scripts/update.mjs --json`. For the first update from 0.4.0, follow the [bootstrap instructions](../README.en.md#update-an-existing-installation).
+
+Report the previous and installed versions, hook status and any card notice. Ask the user to open a new Codex window to load the update. An `ahead` result preserves the newer installed version. On `error`, use the returned message to resolve the issue before retrying.
 
 ## Recovery
 

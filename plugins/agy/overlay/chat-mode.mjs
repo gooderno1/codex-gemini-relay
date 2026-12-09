@@ -5,7 +5,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { registry, readModeRegistry, frontdeskMode, changeFrontdesk } from "../lib/registry.mjs";
 import { rootKey } from "../lib/history.mjs";
-import { routingReady, setupHint } from "../lib/routing.mjs";
+import { hookStatus } from "../lib/routing.mjs";
 
 // Only accept routes emitted by the current desktop process, after it started.
 export function updateRoutes(routes, lines, since) {
@@ -77,7 +77,7 @@ export function selectChat(header, rows, ids) {
   return matches[0];
 }
 
-export function cardModes({readRoutes = routeReader(), readyFor = routingReady,
+export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
   home = process.env.CODEX_HOME || path.join(homedir(),".codex")} = {}) {
   const indexFile = path.join(home,"session_index.jsonl");
   let catalog, current, indexStamp;
@@ -118,9 +118,11 @@ export function cardModes({readRoutes = routeReader(), readyFor = routingReady,
       }
       if (!same || clickedToken)
         current = { hwnd:header.hwnd, id:row.id, root, ...mode, token:randomUUID() };
-      const ready = await readyFor(root, undefined, Boolean(clickedToken));
-      const label = ready ? null : mode.active ? "设置 → Hooks · 取消接待" : "设置 → Hooks · 待审阅";
-      return { available:true, token:current.token, active:mode.active && ready, fullExecution:mode.fullExecution, label, hint:ready ? null : setupHint };
+      const hooks = await checkHooks(root, undefined, Boolean(clickedToken));
+      const ready = hooks.status === "ready";
+      const label = !ready && mode.active ? "取消待启用的接待" : null;
+      return { available:true, token:current.token, active:mode.active && ready, fullExecution:mode.fullExecution,
+        label, hookState:hooks.status, hint:hooks.hint };
     } catch { return unknown(); } finally { db?.close(); }
   };
 }

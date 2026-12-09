@@ -38,7 +38,8 @@ test("old reception stays delegated; execution clicks bind to one chat, revision
     catalog.prepare("INSERT INTO threads VALUES(?,?,?)").run(key,folder,title);
   catalog.close(); writeFileSync(path.join(folder,"session_index.jsonl"),"");
   let routeId=id;
-  const inspect=cardModes({home:folder,readRoutes:()=>[routeId],readyFor:async()=>true});
+  let hooks = {status:"ready"};
+  const inspect=cardModes({home:folder,readRoutes:()=>[routeId],checkHooks:async()=>hooks});
   const header={hwnd:1,title:"聊天甲",project:path.basename(folder)};
   const legacy=await inspect(header);
   assert.ok(legacy.active && !legacy.fullExecution);
@@ -64,6 +65,11 @@ test("old reception stays delegated; execution clicks bind to one chat, revision
     const again=await inspect(header);
     const delegate=await inspect(header,again.token,"fullExecution");
     assert.ok(delegate.active && !delegate.fullExecution);
+    hooks = {status:"action_required", hint:"设置 → Hooks"};
+    const pending = await inspect(header);
+    assert.equal(pending.active,false);
+    assert.equal(pending.hookState,"action_required");
+    assert.equal(pending.hint,hooks.hint);
     assert.ok(!frontdeskMode(db,root,other).fullExecution);
   } finally { db.close(); }
 });

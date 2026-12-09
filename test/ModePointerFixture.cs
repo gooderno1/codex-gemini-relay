@@ -44,17 +44,17 @@ internal sealed class ModePointerFixture : Form {
         var focus = Desktop.GetForegroundWindow();
         var controls = new List<string>();
         var labels = new List<string>();
-        bool helpOpened = false, helpClosed = false, bodyPassesThrough = false;
+        bool helpOpened = false, helpClosed = false, bodyPassesThrough = false, updateClicked = false;
         string error = null;
         try {
             using (var host = new ModePointerFixture())
-            using (var card = new QuotaCard(false, false, controls.Add)) {
+            using (var card = new QuotaCard(false, false, controls.Add, () => updateClicked = true)) {
                 host.FormBorderStyle = FormBorderStyle.None;
                 host.StartPosition = FormStartPosition.Manual;
                 host.ShowInTaskbar = false;
                 var screen = Screen.PrimaryScreen.WorkingArea;
                 host.Bounds = new Rectangle(screen.Left + 12, screen.Top + 12, 300, 365);
-                host.Show();
+                host.Show(new Owner(focus));
                 ShowWindow(host.Handle, 4); // SW_SHOWNOACTIVATE when the test runner starts hidden
                 SetWindowPos(host.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x13);
                 Application.DoEvents();
@@ -72,20 +72,26 @@ internal sealed class ModePointerFixture : Form {
                     if (n < 2) ClickTarget(target, focus, () => controls.Count == n + 1 && controls[n] == "fullExecution");
                 }
                 var buttons = card.OwnedForms.OfType<CardHelpButton>().ToArray();
-                var help = buttons.Single(f => f.Button.Text == "?").Button;
+                mode.hookState = "action_required";
+                mode.hint = "设置 → Hooks";
+                card.Present(host.Handle, host.Bounds, ChatSurface.Conversation, "accessibility");
+                Application.DoEvents();
+                var help = buttons.Single(f => f.Button.Text == "Hooks 待启用 · 查看步骤").Button;
+                var update = buttons.Single(f => f.Button.AccessibleName == "更新");
+                ClickTarget(update.Button, focus, () => updateClicked);
                 var reception = buttons.Single(f => f.Button.AccessibleName == "本聊天由 agy 接待");
                 Action refresh = () => card.Present(host.Handle, host.Bounds, ChatSurface.Conversation, "accessibility");
-                ClickTarget(help, focus, () => { refresh(); return !reception.Visible; });
+                ClickTarget(help, focus, () => { refresh(); return !reception.Visible && !update.Visible; });
                 helpOpened = true;
                 var body = card.PointToScreen(new Point(card.Width / 2, card.Height / 2));
                 bodyPassesThrough = Desktop.WindowFromPoint(body) == host.Handle;
-                ClickTarget(help, focus, () => { refresh(); return reception.Visible; });
+                ClickTarget(help, focus, () => { refresh(); return reception.Visible && update.Visible; });
                 helpClosed = true;
                 if (!bodyPassesThrough) throw new InvalidOperationException("说明正文挡住了下方窗口。");
             }
         } catch (Exception ex) { error = ex.Message; }
         finally { Cursor.Position = original; }
-        File.WriteAllText(args[0], new JavaScriptSerializer().Serialize(new { passed = error == null, labels, controls, helpOpened, helpClosed, bodyPassesThrough, error }));
+        File.WriteAllText(args[0], new JavaScriptSerializer().Serialize(new { passed = error == null, labels, controls, updateClicked, helpOpened, helpClosed, bodyPassesThrough, error }));
         Environment.ExitCode = error == null ? 0 : 1;
     }
 }

@@ -145,7 +145,7 @@ internal sealed class SourcesPanelFixture : Form {
             ActiveControl = draft;
             draft.Select(3, 2);
             string before = draft.Text;
-            var target = Array.Find(quota.OwnedForms, f => f is CardHelpButton && ((CardHelpButton)f).Button.Text == "?") as CardHelpButton;
+            var target = Array.Find(quota.OwnedForms, f => f is CardHelpButton && ((CardHelpButton)f).Button.AccessibleName == "agy 使用说明") as CardHelpButton;
             if (target == null) throw new InvalidOperationException("Missing owned help target");
             target.Button.PerformClick();
             bool first = draft.Text == before && ActiveControl == draft && draft.SelectionStart == 3 && draft.SelectionLength == 2;

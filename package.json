@@ -1,6 +1,6 @@
 {
   "name": "codex-gemini-relay",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,7 +12,8 @@
     "quota:panel": "node scripts/quota-panel.mjs",
     "quota:card": "node plugins/agy/overlay/overlay.mjs",
     "doctor": "node scripts/install.mjs --check",
-    "install:agy": "node scripts/install.mjs"
+    "install:agy": "node scripts/install.mjs",
+    "update:agy": "node scripts/update.mjs"
   },
   "description": "Plan and review with Gemini in Antigravity CLI while Codex executes in the same Windows desktop chat.",
   "license": "MIT"

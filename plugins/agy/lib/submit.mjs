@@ -5,7 +5,7 @@ import { openAgy } from "./antigravity.mjs";
 import { askWithHistory } from "./replay.mjs";
 import { requestedTask, modeText, userText } from "./invocation.mjs";
 import { admit, bindUser, inputBinding, flow, finalReceipt, askDecision, intakePrompt, selfPrompt, reviewPrompt, workView, assignWork, executionEvents, newEvidence } from "./workflow.mjs";
-import { routingReady, setupHint } from "./routing.mjs";
+import { hookStatus, routingReady, setupHint } from "./routing.mjs";
 import { policyMode, readTurnPolicy } from "./chat-policy.mjs";
 import { scopedFile, scopedTarget } from "./scoped-files.mjs";
 
@@ -16,16 +16,17 @@ async function modePage(cwd, mode, rpc) {
   return {kind:"frontdesk", requested:true, active:false, text:"已保存本聊天的接待选择，逐条接待待启用。" + setupHint};
 }
 const validThread = (id) => typeof id === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id);
-export async function status(cwd, metadata) {
-  if (!validThread(metadata?.threadId)) return { active: false, bound: false };
+export async function status(cwd, metadata, refresh = false) {
+  const hooks = await hookStatus(cwd, undefined, refresh);
+  if (!validThread(metadata?.threadId)) return { active: false, bound: false, hooks };
   const root = await rootKey(cwd);
   const db = registry();
   try {
     const mode = frontdeskMode(db,root,metadata.threadId);
-    if (admitted(db, root, metadata.threadId, metadata.turnId) || (mode.active && await routingReady(cwd)))
-      return {active:true, bound:true, fullExecution:mode.fullExecution};
-    if (!mode.active) return {active:false, bound:true};
-    return {active:false, requested:true, bound:true, text:setupHint};
+    if (admitted(db, root, metadata.threadId, metadata.turnId) || (mode.active && hooks.status === "ready"))
+      return {active:true, bound:true, fullExecution:mode.fullExecution, hooks};
+    if (!mode.active) return {active:false, bound:true, hooks};
+    return {active:false, requested:true, bound:true, hooks, text:hooks.hint};
   } finally {
     db?.close();
   }

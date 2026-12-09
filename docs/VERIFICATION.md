@@ -40,6 +40,10 @@ The context fixture defaults to the GnuTLS diagram distributed with Git for Wind
 
 ## Desktop overlay
 
+Run `node plugins/agy/overlay/overlay.mjs self-test` to check control bounds and single-line text at 96, 120, 144, 168 and 192 DPI. Run `.\scripts\verify-help-pointer.ps1 -IsolatedResult local_dev_work/hook-help-pointer.json` to exercise the update button and pending-Hooks banner with real pointer input in a synthetic window.
+
+To verify an upgrade, use an isolated registered checkout with two local release tags. Open **更新** on the older card and verify both version numbers before selecting **安装**. After installation, select **重新检查** in the same window and compare the result with `codex plugin list --marketplace codex-agy-local --json`. This covers removal of the old plugin cache during installation.
+
 ```powershell
 .\scripts\verify-panel.ps1 local_dev_work/panel.json
 node scripts/verify-visibility.mjs local_dev_work/visibility.json chat right-panel chat image-preview chat

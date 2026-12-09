@@ -1,0 +1,137 @@
+import { createHash } from "node:crypto";
+import { realpath } from "node:fs/promises";
+import { createServer } from "node:net";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { executable, exec } from "../plugins/agy/lib/process.mjs";
+import { compareVersions } from "../plugins/agy/lib/version.mjs";
+import { hookStatus } from "../plugins/agy/lib/routing.mjs";
+
+const checkout = fileURLToPath(new URL("../", import.meta.url));
+const market = "codex-agy-local";
+const plugin = "agy@" + market;
+
+export function latestRelease(refs) {
+  let best;
+  for (const line of refs.trim().split(/\r?\n/)) {
+    const match = /^([0-9a-f]{40,64})\s+refs\/tags\/v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.exec(line);
+    if (match && (!best || compareVersions(match[2],best.version) > 0))
+      best = {object:match[1], version:match[2]};
+  }
+  if (!best) throw Error("origin 尚无 vX.Y.Z 格式的正式版标签。");
+  return best;
+}
+
+// Windows releases the pipe even when an update process is interrupted.
+async function lockCheckout(root) {
+  const key = createHash("sha256").update(root.toLowerCase()).digest("hex").slice(0,24);
+  const server = createServer(socket => socket.destroy());
+  await new Promise((resolve, reject) => {
+    server.once("error", () => reject(Error("无法取得更新锁。请等待当前更新结束后重试。")));
+    server.listen("\\\\.\\pipe\\codex-agy-update-" + key, resolve);
+  });
+  return server;
+}
+
+async function update(checkOnly, expectedVersion) {
+  const root = await realpath(checkout);
+  const options = {cwd:root, windowsHide:true, maxBuffer:8 * 1024 * 1024};
+  async function run(bin, args, failure, timeout) {
+    try { return (await exec(bin,args,{...options,timeout})).stdout.trim(); }
+    catch { throw Error(failure); }
+  }
+  const git = (args, failure) => run("git", args, failure, 90000);
+  const codex = executable("codex");
+  const registry = async args => JSON.parse(await run(codex, ["plugin", ...args, "--json"], "读取 Codex 插件登记失败。", 30000));
+  async function installed() {
+    const {installed} = await registry(["list","--marketplace",market]);
+    return installed.find(p => p.pluginId === plugin && p.installed);
+  }
+  const lock = checkOnly ? null : await lockCheckout(root);
+  try {
+    const {marketplaces} = await registry(["marketplace","list"]);
+    const entry = marketplaces.find(m => m.name === market);
+    if (!entry || path.relative(root, await realpath(entry.root)) !== "")
+      throw Error("请从 Codex 已登记的原安装目录更新。可用 codex plugin marketplace list --json 查看目录。");
+    const before = await installed();
+    if (!before) throw Error("尚未安装 agy。请先运行 node scripts/install.mjs。");
+    const top = await git(["rev-parse","--show-toplevel"], "原安装目录需要是 Git 克隆。请按安装指南检查来源。");
+    if (path.relative(root,await realpath(top)) !== "") throw Error("安装目录与 Git 仓库根目录不一致。");
+    const refs = await git(["ls-remote","--refs","--tags","origin","refs/tags/v*"], "无法读取 origin 的正式版标签，请检查网络和仓库地址后重试。");
+    const release = latestRelease(refs);
+    if (expectedVersion && release.version !== expectedVersion)
+      throw Error("最新正式版已变更，请重新检查后选择要安装的版本。");
+    const comparison = compareVersions(before.version,release.version);
+    const info = {installed:before.version, latest:release.version};
+    if (checkOnly || comparison > 0) return {...info, status:comparison > 0 ? "ahead" : comparison === 0 ? "current" : "available"};
+    if (!before.enabled) throw Error("插件当前已停用。请先在 Codex 中确认是否启用，再更新。");
+    const changes = await git(["status","--porcelain","--untracked-files=normal"], "无法检查原安装目录。");
+    if (changes) throw Error("原安装目录有本地修改或未跟踪文件。请先用 git status 查看并处理，再重试更新。");
+
+    const tag = "refs/tags/v" + release.version;
+    await git(["fetch","--no-tags","origin",tag], "下载正式版失败，请稍后重试。");
+    const fetched = await git(["rev-parse","FETCH_HEAD"], "无法核对下载的版本。");
+    if (fetched !== release.object) throw Error("下载期间发布标签发生变化，请重新检查更新。");
+    const target = await git(["rev-parse",fetched + "^{commit}"], "正式版标签没有指向提交。");
+    for (const [file, name] of [["package.json","codex-gemini-relay"],["plugins/agy/.codex-plugin/plugin.json","agy"]]) {
+      const manifest = JSON.parse(await git(["show",target + ":" + file], "正式版缺少安装清单。"));
+      if (manifest.name !== name || manifest.version !== release.version) throw Error("标签与安装清单的版本不一致。");
+    }
+    const head = await git(["rev-parse","HEAD"], "无法读取当前提交。");
+    if (head !== target) {
+      const base = await git(["merge-base","HEAD",target], "安装仓库与发布版本没有共同历史。");
+      if (base === target && comparison === 0)
+        return {...info, status:"current", hooks:await hookStatus(root, undefined, true)};
+      if (base !== head) throw Error("原安装仓库含有发布标签以外的提交，无法快进。请检查 git log。");
+      await git(["merge","--ff-only","--no-autostash","--no-overwrite-ignore",target], "快进更新失败。请检查 git status 后重试。");
+    }
+    // Run the newly fetched installer in a fresh process. A retry also repairs
+    // the install when the source advanced but registration or verification failed.
+    let output;
+    try { output = (await exec(process.execPath,["scripts/install.mjs","--json"],options)).stdout; }
+    catch (error) { output = error.stdout; }
+    let result;
+    try { result = JSON.parse(output); } catch { throw Error("安装器未返回完整结果。请修复报错后重新运行更新。"); }
+    if (!result.ok) {
+      const step = result.steps?.find(s => ["failed","blocked"].includes(s.status));
+      throw Error("安装或验证未完成，请处理后重试。" + (step ? " " + step.id + " · " + step.remedy : ""));
+    }
+    const after = await installed();
+    if (!after?.enabled || after.version !== release.version || result.version !== release.version)
+      throw Error("Codex 登记的版本与目标版本不一致。请重新运行更新。");
+    let cardNotice;
+    const overlay = path.join(root,"plugins","agy","overlay","overlay.mjs");
+    const {command} = await import(pathToFileURL(overlay));
+    const card = await command().catch(() => null);
+    if (card?.lifetime === "windows-session" && compareVersions(card.version, after.version) < 0) {
+      try {
+        const output = await run(process.execPath,[overlay,"start","--session"],"额度卡重载失败。",30000);
+        if (JSON.parse(output).version !== after.version) throw Error();
+      } catch { cardNotice = "登录会话的额度卡尚未切换，可在原安装目录运行 npm run quota:card -- start --session 重试。"; }
+    }
+    return {...info, previous:before.version, installed:after.version, status:comparison === 0 ? "current" : "updated", hooks:result.hooks, cardNotice};
+  } finally { lock?.close(); }
+}
+
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+  const args = process.argv.slice(2);
+  const json = args.includes("--json");
+  try {
+    const target = args.find(a => /^--expected-version=\d+\.\d+\.\d+$/.test(a));
+    if (args.some(a => a !== target && !["--check","--json"].includes(a))) throw Error("可用参数为 --check、--json 和 --expected-version=X.Y.Z。");
+    if (!json) console.log("正在检查 Codex Gemini Relay 正式版…");
+    const result = await update(args.includes("--check"), target?.split("=")[1]);
+    if (json) console.log(JSON.stringify(result));
+    else {
+      const labels = {current:"已是最新正式版", ahead:"本机版本高于已发布版本", available:"有更新可用", updated:"更新成功"};
+      console.log(labels[result.status] + "。已安装 " + result.installed + "，最新正式版 " + result.latest + "。");
+      if (result.status === "updated") console.log("在 Codex 选择「文件 → 新建窗口」加载新版。");
+      if (result.hooks) console.log(result.hooks.hint || "当前项目三项 agy Hooks 已就绪。");
+      if (result.cardNotice) console.log(result.cardNotice);
+    }
+  } catch (error) {
+    const message = error.message;
+    console.log(json ? JSON.stringify({status:"error", message}) : "更新未完成：" + message);
+    process.exitCode = 1;
+  }
+}

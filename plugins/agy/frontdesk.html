@@ -25,7 +25,7 @@
 <body>
   <main>
     <header><h1>agy 对话</h1><span id="mode">正在连接当前聊天…</span></header>
-    <details><summary>首次启用 agy</summary><p>首次安装或更新斜杠命令后，在 Codex 桌面端选择「文件 → 新建窗口」。再到「设置 → Hooks」逐项审阅 agy 的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。</p></details>
+    <details open><summary>首次启用 agy</summary><p>在 Codex 选择「文件 → 新建窗口」，打开「设置 → Hooks」，逐项审阅并启用 agy 的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。回到目标聊天发送 /agy，然后发一条普通消息验证接待。</p></details>
     <form>
       <label for="task">交给 agy 的任务</label>
       <textarea id="task" autofocus></textarea>
@@ -56,6 +56,7 @@
       exitButton.disabled = !ready || !bound || busy;
     }
     function render(value) {
+      if (value?.hooks) document.querySelector("details").open = value.hooks.status !== "ready";
       if (value?.bound === false) {
         bound = false;
         mode.textContent = "请从要使用 agy 的聊天中打开。";
@@ -64,6 +65,7 @@
         bound = true;
         mode.textContent = value.active ? (value.fullExecution ? "当前聊天 · agy 全量执行" : "当前聊天 · agy 交办 Codex") : "当前聊天 · 使用 Codex";
         if (value.requested && !value.active) mode.textContent = value.text;
+        else if (value.hooks && value.hooks.status !== "ready") mode.textContent = value.hooks.status === "unknown" ? "接待所需 Hooks 尚未核验" : "自动接待待启用 · 请完成下方设置";
         exitButton.hidden = !value.active && !value.requested;
       } else if (value?.kind === "notice") {
         bound = false;
@@ -112,7 +114,7 @@
     exitButton.addEventListener("click", () => void send(true));
     window.addEventListener("focus", () => void updateMode());
     if (parent !== window) {
-      request("ui/initialize", {protocolVersion: "2026-01-26", appInfo: {name: "agy", version: "0.4.0"}, appCapabilities: {availableDisplayModes:["fullscreen","inline"]}})
+      request("ui/initialize", {protocolVersion: "2026-01-26", appInfo: {name: "agy", version: "0.4.1"}, appCapabilities: {availableDisplayModes:["fullscreen","inline"]}})
         .then(() => {
           ready = true;
           post({method:"ui/notifications/initialized",params:{}});

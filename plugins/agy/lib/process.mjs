@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
+import { version } from "./version.mjs";
 
 export const exec = promisify(execFile);
 export function executable(name) {
@@ -153,7 +154,7 @@ export async function openCodex(cwd, handlers = {}) {
   );
   try {
     await rpc.request("initialize", {
-      clientInfo: { name: "codex_agy", version: "0.4.0" },
+      clientInfo: { name: "codex_agy", version },
       capabilities: { experimentalApi: true },
     });
     rpc.send({ method: "initialized", params: {} });

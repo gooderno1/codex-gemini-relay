@@ -32,7 +32,7 @@ $worker = Join-Path $PSScriptRoot '../plugins/agy/overlay/overlay.mjs'
 function Read-Card { node --disable-warning=ExperimentalWarning $worker status | ConvertFrom-Json }
 function Click-Help {
     if ([CardPointer]::GetForegroundWindow() -ne $chatWindow) { throw '前台窗口已变' }
-    $byName = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, '?')
+    $byName = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, 'agy 使用说明')
     foreach ($process in Get-Process -Name 'QuotaCard-*') {
         foreach ($thread in $process.Threads) {
             foreach ($handle in [CardPointer]::Windows($thread.Id)) {

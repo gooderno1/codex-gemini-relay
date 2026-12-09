@@ -7,18 +7,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
-import { exec } from "../lib/process.mjs";
+import { exec, executable as cliExecutable } from "../lib/process.mjs";
 import { quotas } from "../lib/quota.mjs";
 import { displayQuota } from "./format.mjs";
 import { cardModes } from "./chat-mode.mjs";
+import { compareVersions, version } from "../lib/version.mjs";
 
 const entry = fileURLToPath(import.meta.url);
 const directory = path.dirname(entry);
-const sources = ["QuotaCard.cs", "SourcesPanel.cs", "ChatSurface.cs"].map(name => path.join(directory, name));
+const sources = ["QuotaCard.cs", "SourcesPanel.cs", "ChatSurface.cs", "PluginUpdateForm.cs"].map(name => path.join(directory, name));
 const cache = path.join(process.env.LOCALAPPDATA || homedir(), "codex-agy", "overlay");
 const pipeKey = createHash("sha256").update(homedir().toLowerCase()).digest("hex").slice(0, 20);
 const pipe = "\\\\.\\pipe\\codex-agy-quota-" + pipeKey;
-const version = "0.4.0";
 
 export async function command(action = "status") {
   return new Promise((resolve, reject) => {
@@ -40,7 +40,7 @@ export async function startOverlay(userSession = false) {
   if (process.platform !== "win32" || process.env.CODEX_AGY_QUOTA_WORKER === "1") return;
   try {
     const existing = await command();
-    const order = existing.version.localeCompare(version, "en", {numeric: true});
+    const order = compareVersions(existing.version, version);
     if (order > 0 || (order === 0 && (!userSession || existing.lifetime === "windows-session"))) return;
     // A transient tool host must not replace a companion owned by the signed-in desktop user.
     if (!userSession && existing.lifetime === "windows-session") return;
@@ -120,7 +120,10 @@ async function serve(userSession) {
   try {
     const exe = await executable();
     if (quitting) return;
-    gui = spawn(exe, userSession ? ["--session"] : [], { cwd: directory, windowsHide: false, stdio: ["pipe", "pipe", "ignore"] });
+    let codexPath = "";
+    try { codexPath = cliExecutable("codex"); } catch { /* The update dialog reports a missing CLI. */ }
+    gui = spawn(exe, userSession ? ["--session"] : [], { cwd: directory, windowsHide: false, stdio: ["pipe", "pipe", "ignore"],
+      env: {...process.env, CODEX_AGY_CARD_NODE:process.execPath, CODEX_AGY_CARD_CODEX:codexPath} });
     gui.stdin.on("error", () => {});
     gui.on("error", err => { state = { version, mode: "error", detail: err.message }; finish(); });
     gui.on("exit", finish);

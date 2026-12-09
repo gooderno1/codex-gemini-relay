@@ -8,7 +8,7 @@ $exe = Join-Path $build ('panel-fixture-' + [guid]::NewGuid().ToString('N') + '.
 $framework = Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319'
 try {
     $fixture = if ($ModePointer) { 'ModePointerFixture' } else { 'SourcesPanelFixture' }
-    $sources = @('plugins/agy/overlay/QuotaCard.cs', 'plugins/agy/overlay/SourcesPanel.cs', 'plugins/agy/overlay/ChatSurface.cs', "test/$fixture.cs") |
+    $sources = @('plugins/agy/overlay/QuotaCard.cs', 'plugins/agy/overlay/SourcesPanel.cs', 'plugins/agy/overlay/ChatSurface.cs', 'plugins/agy/overlay/PluginUpdateForm.cs', "test/$fixture.cs") |
         ForEach-Object { Join-Path $repo $_ }
     & (Join-Path $framework 'csc.exe') /nologo /target:winexe /codepage:65001 "/main:$fixture" `
         "/lib:$(Join-Path $framework 'WPF')" /reference:WindowsBase.dll,UIAutomationClient.dll,UIAutomationTypes.dll `

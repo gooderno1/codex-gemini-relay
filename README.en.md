@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Windows plugin for Codex Desktop, version `0.4.0`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Windows plugin for Codex Desktop, version `0.4.1`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -16,13 +16,15 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 ## Install
 
+**Automatic reception requires three enabled and trusted agy hooks.** Open **File → New Window**, then **Settings → Hooks**. Review and enable all three entries. In the target chat, ask the assistant to check all three hooks, send `/agy`, then send a plain message to verify reception.
+
 ### 🤖 Install with AI
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 0.4.0 on this Windows account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then show me the desktop steps I need to finish.
+> Install Codex Gemini Relay 0.4.1 on this Windows account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.4.0 release notes](docs/RELEASE-0.4.0.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.4.1 release notes](docs/RELEASE-0.4.1.md).
 
 ### From PowerShell
 
@@ -40,6 +42,20 @@ From the checkout, run `npm run doctor`, then `node scripts/install.mjs`. After 
 
 2. In Codex, open **File → New Window** and select your chat. In **Settings → Hooks**, review the three agy hooks for registering the message, checking handoff and tool order, and checking the final reply. Automatic routing of ordinary messages needs all three. You can try an explicit `/agy <task>` first.
 3. Type `/agy`, select `prompts:agy` if the picker appears, append your task, and send. The installation ID stays `agy@codex-agy-local`.
+
+## Update an existing installation
+
+**Click 更新 (Update) in the top-right corner of the quota card.** Compare the installed and latest stable versions, then select 安装 (Install) for the displayed version. The window reports the installation result and hook readiness. Open **File → New Window** in Codex to load the update. You can also double-click `Update.cmd` in the original installation folder or ask Codex to update the plugin.
+
+Run `npm run update:agy -- --check` to check versions or `npm run update:agy` to apply the latest `vX.Y.Z` tag from the checkout's origin. Local changes and divergent commits are preserved. Rerun after resolving a conflict or connection failure.
+
+**First update from 0.4.0.** Once the v0.4.1 tag is published, run these commands once in PowerShell in the original Git checkout to obtain the updater:
+
+```powershell
+git fetch origin tag v0.4.1
+if ($LASTEXITCODE -eq 0) { git merge --ff-only --no-autostash --no-overwrite-ignore v0.4.1 }
+if ($LASTEXITCODE -eq 0) { node scripts/update.mjs }
+```
 
 ## In the chat
 

@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { executable, Rpc } from "./process.mjs";
 import { watchSilence } from "./prompt-wait.mjs";
+import { version } from "./version.mjs";
 
 export async function subscriptionOnly() {
   const file = path.join(
@@ -99,7 +100,7 @@ export async function openAgy(
   try {
     const hello = await rpc.request("initialize", {
       protocolVersion: 1,
-      clientInfo: { name: "codex-agy", version: "0.4.0" },
+      clientInfo: { name: "codex-agy", version },
       clientCapabilities: {},
     });
     const args = { cwd: path.resolve(cwd), mcpServers: [] };

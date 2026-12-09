@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.4.0`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.4.1`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -18,13 +18,15 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 ## 安装
 
+**首次安装后还需启用三项 Hooks，才能自动接待普通消息。** 在 Codex 选择 **文件 → 新建窗口**，然后打开 **设置 → Hooks**，逐项审阅并启用 agy 的三项 Hook。回到目标聊天询问三项 agy Hooks 是否都已就绪。三项就绪后发送 `/agy`，再发一句普通消息确认由 agy 回复。
+
 ### 🤖 让 AI 自主安装
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前 Windows 账户安装 Codex Gemini Relay 0.4.0。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后告诉我需要亲自完成哪两步。
+> 帮我在当前 Windows 账户安装 Codex Gemini Relay 0.4.1。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.4.0 版本说明（英文）](docs/RELEASE-0.4.0.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.4.1 版本说明（英文）](docs/RELEASE-0.4.1.md)
 
 ### 用 PowerShell 安装
 
@@ -40,8 +42,22 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
    node scripts/install-desktop-skill.mjs
    ```
 
-2. 在 Codex 选择 **文件 → 新建窗口**，选回聊天。在 **设置 → Hooks** 审阅 agy 的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。三项就绪后可以直接发送无前缀消息，也可以先用显式命令 `/agy 任务` 体验。
+2. 在 Codex 选择 **文件 → 新建窗口**，选回聊天。打开 **设置 → Hooks**，逐项审阅并启用 agy 的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。
 3. 在输入框输入 `/agy`，出现候选时选 `prompts:agy`，写上任务后发送。安装标识保留为 `agy@codex-agy-local`。
+
+## 更新已安装的插件
+
+**点击额度卡右上角的「更新」**。窗口会显示已安装版本和最新正式版。有新版时点击「安装」及对应版本号，完成后可看到安装结果和 Hook 状态。在 Codex 选择 **文件 → 新建窗口** 加载新版。也可双击原安装目录的 `Update.cmd`，或请 Codex 代为更新。
+
+在安装目录运行 `npm run update:agy -- --check` 可以只查版本。运行 `npm run update:agy` 执行更新。更新器从该仓库的 `origin` 选择最高的 `vX.Y.Z` 标签，沿用已登记的插件和聊天设置。遇到本地修改或分叉会提示处理，网络中断后可重复运行。
+
+**从 0.4.0 首次升级**时，旧安装目录还没有更新器。正式标签发布后，在原 Git 安装目录用 PowerShell 运行一次：
+
+```powershell
+git fetch origin tag v0.4.1
+if ($LASTEXITCODE -eq 0) { git merge --ff-only --no-autostash --no-overwrite-ignore v0.4.1 }
+if ($LASTEXITCODE -eq 0) { node scripts/update.mjs }
+```
 
 ## 日常使用
 
@@ -51,7 +67,7 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 | `/agyoff` 或 `/agy off` | 退出本聊天的接待，下一条普通消息由 Codex 回复。 |
 | 额度卡的「本聊天由 agy 接待」 | 切换所选聊天的接待状态。遇到同名聊天难以识别时，在输入框里用命令。 |
 | 「agy 全量执行」 | 从下一轮起由 agy 执行和验收。关闭后恢复 Codex 执行。也可以只在一条任务里说「这次请 agy 亲自做」。 |
-| 卡片标题的 `?` | 展开或收起接待规则。两张订阅卡显示可用的额度窗口和重置时间。 |
+| 卡片标题的 `?` 或「Hooks 待启用 · 查看步骤」 | 展开或收起接待规则。两张订阅卡显示可用的额度窗口和重置时间。 |
 
 ## 数据与权限
 

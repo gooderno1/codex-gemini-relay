@@ -6,6 +6,7 @@ import { rootKey } from "./lib/history.mjs";
 import { messageView, status, submit } from "./lib/submit.mjs";
 import { executionRule } from "./lib/workflow.mjs";
 import { startOverlay } from "./overlay/overlay.mjs";
+import { version } from "./lib/version.mjs";
 import { beginNative, cancelAllNative, nativeTask, performNative, waitNative } from "./lib/native-dispatch.mjs";
 const uri = "ui://codex-agy/main.html",
   mime = "text/html;profile=mcp-app";
@@ -23,8 +24,8 @@ const tools = [
   {
     name: "agy_status",
     title: "当前聊天的 agy 模式",
-    description: "只在本机核对当前聊天是否由 agy 接待。恢复聊天或不确定模式时先查状态，active 为 true 时将普通消息交给 agy_submit。",
-    inputSchema: noArgs,
+    description: "在本机核对本聊天接待开关及当前项目三项 Hooks。问安装后能否使用时传 refresh:true，根据 hooks.status 回答。ready 表示接待所需 Hooks 已就绪，action_required 或 unknown 时转述 hint。active 表示本轮接待状态。恢复聊天时先查状态，active 为 true 时将普通消息交给 agy_submit。",
+    inputSchema: {type:"object", properties:{refresh:{type:"boolean"}}, additionalProperties:false},
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
@@ -96,8 +97,8 @@ async function dispatch(method, p, observe) {
           ? p.protocolVersion
           : "2025-11-25",
         capabilities: { tools: {}, resources: {} },
-        instructions: "单独 /agy 用 agy_open，附任务或已接待用 agy_submit，普通新回合先查 agy_status。/agyoff 或 /agy off 退出。接待期间省略开场及进度播报。" + executionRule,
-        serverInfo: { name: "codex-agy", version: "0.4.0" },
+        instructions: "单独 /agy 用 agy_open，附任务或已接待用 agy_submit，普通新回合先查 agy_status。询问安装后是否可用时，用 agy_status 的 refresh:true 复查，报告 hooks.status 和本聊天开关。三项就绪且普通消息收到 agy 回执后，才报告自动接待已实测。用户要求检查或更新本插件时，从 codex plugin marketplace list --json 找到 codex-agy-local 的 root，在该目录执行 node scripts/update.mjs --check --json；仅在用户要求更新时执行 node scripts/update.mjs --json。/agyoff 或 /agy off 退出。接待期间省略开场及进度播报。" + executionRule,
+        serverInfo: { name: "codex-agy", version },
       };
     case "ping":
       return {};
@@ -131,11 +132,14 @@ async function dispatch(method, p, observe) {
       };
     case "tools/call": {
       if (p.name === "agy_status" || p.name === "agy_open") {
-        if (Object.keys(p.arguments || {}).length) throw new Error("This tool takes no arguments");
         if (p.name === "agy_status") {
-          const state = await status(process.cwd(), p._meta);
+          const args = p.arguments || {};
+          if (Object.keys(args).some(k => k !== "refresh") || ("refresh" in args && typeof args.refresh !== "boolean"))
+            throw new Error("refresh must be a boolean");
+          const state = await status(process.cwd(), p._meta, args.refresh);
           return result(state, JSON.stringify(state));
         }
+        if (Object.keys(p.arguments || {}).length) throw new Error("This tool takes no arguments");
         const view = await submit(process.cwd(), p._meta, true);
         return result(view, view.text);
       }
