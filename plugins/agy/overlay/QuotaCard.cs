@@ -105,7 +105,7 @@ public class Group {
     public long? manualResetsRemaining { get; set; }
     public Bucket[] rows { get; set; }
 }
-public class CardMode { public bool available { get; set; } public bool active { get; set; } public bool fullExecution { get; set; } public string token { get; set; } public string label { get; set; } public string hint { get; set; } public string hookState { get; set; } }
+public class CardMode { public bool available { get; set; } public bool readOnly { get; set; } public bool active { get; set; } public bool fullExecution { get; set; } public string token { get; set; } public string label { get; set; } public string hint { get; set; } public string hookState { get; set; } public string hookLabel { get; set; } }
 public class Snapshot { public string @checked { get; set; } public Group[] groups { get; set; } public bool capture { get; set; }
     public CardMode cardMode { get; set; } public long sequence { get; set; } }
 internal sealed class Owner : IWin32Window {
@@ -118,7 +118,7 @@ internal sealed class Owner : IWin32Window {
 internal sealed class PointerButton : Button {
     private bool pressed;
     internal string SwitchLabel;
-    internal bool SwitchOn, Dark;
+    internal bool SwitchOn, Dark, HideTrack;
     protected override void OnPaint(PaintEventArgs e) {
         var g = e.Graphics;
         g.Clear(BackColor);
@@ -137,6 +137,7 @@ internal sealed class PointerButton : Button {
         }
         float h = 15 * s, w = 30 * s;
         var track = new RectangleF(Width - pad - w, (Height - h) / 2, w, h);
+        if (!HideTrack)
         using (var path = QuotaCard.Rounded(track, h / 2))
         using (var fill = new SolidBrush(SwitchOn
             ? (Dark ? Color.FromArgb(75, 125, 172) : Color.FromArgb(60, 106, 151))
@@ -145,7 +146,7 @@ internal sealed class PointerButton : Button {
             g.FillPath(fill, path);
             g.FillEllipse(thumb, SwitchOn ? track.Right - h + s : track.Left + s, track.Top + s, h - 2*s, h - 2*s);
         }
-        var label = new Rectangle(pad, 0, (int)track.Left - 2 * pad, Height);
+        var label = new Rectangle(pad, 0, (HideTrack ? Width : (int)track.Left) - 2 * pad, Height);
         TextRenderer.DrawText(g, SwitchLabel, Font, label, ink, flags | TextFormatFlags.EndEllipsis);
         using (var pen = new Pen(line)) g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
     }
@@ -238,7 +239,7 @@ internal sealed class QuotaCard : Form {
     private bool dark;
     private readonly bool userSession;
     private const int ValueWidth = 45, ResetWidth = 77, CompactNameWidth = 55, SetupHeight = 28;
-    private bool NeedsSetup { get { return !cardMode.available || cardMode.hint != null; } }
+    private bool HasHookNotice { get { return cardMode.available && (cardMode.hookState == "action_required" || cardMode.hookState == "unknown"); } }
     private Color Surface { get { return dark ? Color.FromArgb(35, 36, 38) : Color.White; } }
     private Color Ink { get { return dark ? Color.WhiteSmoke : Color.FromArgb(33, 35, 36); } }
     private Color Muted { get { return dark ? Color.FromArgb(182, 185, 187) : Color.FromArgb(94, 98, 99); } }
@@ -263,6 +264,7 @@ internal sealed class QuotaCard : Form {
         var handle = Handle;
         helpButton = new CardHelpButton(delegate {
             if (!Visible) return;
+            if (!showHelp && cardMode.hookState == "unknown") { ProbeMode("refreshHooks"); return; }
             showHelp = !showHelp;
             if (live) TickWindow();
             Invalidate();
@@ -420,13 +422,15 @@ internal sealed class QuotaCard : Form {
         string text = label + (state == null ? "" : " · " + state);
         target.ScaleText(scale);
         if (target.Bounds != bounds) target.Bounds = bounds;
-        target.Button.Enabled = cardMode.available && !pendingClick;
+        target.Button.Enabled = cardMode.available && !cardMode.readOnly && !pendingClick;
+        target.Button.HideTrack = !cardMode.available;
         target.Button.SwitchLabel = label;
         target.Button.SwitchOn = on;
         target.Button.Dark = dark;
         target.Button.Text = text;
         target.Button.AccessibleDescription = cardMode.hint == null ? text : text + "。" + cardMode.hint;
-        if (target.Hint.GetToolTip(target.Button) != (cardMode.hint ?? "")) target.Hint.SetToolTip(target.Button, cardMode.hint);
+        string hint = cardMode.readOnly ? "按前台标题匹配。确认聊天标识后可在此切换，或在当前聊天使用 /agy。" : cardMode.hint;
+        if (target.Hint.GetToolTip(target.Button) != (hint ?? "")) target.Hint.SetToolTip(target.Button, hint);
         target.Button.BackColor = Surface;
         target.Button.ForeColor = Ink;
         if (!target.Visible) target.Show(this);
@@ -449,8 +453,8 @@ internal sealed class QuotaCard : Form {
         if (Desktop.EnsureAboveOwner(Handle, host)) {
             if (!showHelp && modeHost != host) ResetIdentity(host);
             int side = ToPixels(23, scale);
-            bool attention = !showHelp && cardMode.hint != null;
-            bool setup = !showHelp && !cardMode.available;
+            bool notice = !showHelp && HasHookNotice;
+            bool attention = notice && cardMode.hookState == "action_required";
             var target = new Rectangle(bounds.Right - side - ToPixels(8, scale), bounds.Top + ToPixels(6, scale), side, side);
             if (showHelp) updateButton.Hide();
             else {
@@ -464,14 +468,15 @@ internal sealed class QuotaCard : Form {
                 Desktop.EnsureAboveOwner(updateButton.Handle, Handle);
                 target.X = updateBounds.Left - ToPixels(4,scale) - side;
             }
-            if (attention || setup) target = new Rectangle(bounds.Left + ToPixels(8,scale), bounds.Top + ToPixels(34,scale),
+            if (notice) target = new Rectangle(bounds.Left + ToPixels(8,scale), bounds.Top + ToPixels(34,scale),
                 bounds.Width - 2 * ToPixels(8,scale), ToPixels(24,scale));
             helpButton.ScaleText(scale);
-            string helpLabel = setup ? "接待设置" : "?";
-            if (attention) helpLabel = cardMode.hookState == "unknown" ? "Hooks 未核验" : "Hooks 待启用";
-            if ((attention || setup) && target.Width >= ToPixels(156, scale)) helpLabel += " · 查看步骤";
+            string helpLabel = notice ? "Hooks 未核验 · 重试" : "?";
+            if (attention) helpLabel = (cardMode.hookLabel ?? "Hooks 需处理") + " · 查看步骤";
             helpButton.Button.Text = helpLabel;
-            helpButton.Button.AccessibleDescription = attention ? cardMode.hint : "展开或收起 agy 使用说明";
+            helpButton.Button.AccessibleDescription = notice ? cardMode.hint : "展开或收起 agy 使用说明";
+            if (helpButton.Hint.GetToolTip(helpButton.Button) != (notice ? cardMode.hint : ""))
+                helpButton.Hint.SetToolTip(helpButton.Button, notice ? cardMode.hint : "");
             if (helpButton.Bounds != target) helpButton.Bounds = target;
             helpButton.Button.BackColor = attention ? (dark ? Color.FromArgb(98,67,22) : Color.FromArgb(255,239,205)) : Surface;
             helpButton.Button.Dark = dark;
@@ -481,13 +486,14 @@ internal sealed class QuotaCard : Form {
             if (showHelp) { modeButton.Hide(); fullExecutionButton.Hide(); }
             else {
                 int inset = ToPixels(8,scale);
-                var modeBounds = new Rectangle(bounds.Left + inset,bounds.Top + ToPixels(33 + (NeedsSetup ? SetupHeight : 0),scale),
+                var modeBounds = new Rectangle(bounds.Left + inset,bounds.Top + ToPixels(33 + (HasHookNotice ? SetupHeight : 0),scale),
                     bounds.Width - 2 * inset,ToPixels(28,scale));
-                ShowModeButton(modeButton, modeBounds, cardMode.label ?? (cardMode.available ? "本聊天由 agy 接待" : "当前聊天待识别"),
+                ShowModeButton(modeButton, modeBounds, cardMode.label ?? (!cardMode.available ? "正在识别当前聊天" :
+                    cardMode.readOnly ? "接待开关 · 只读" : HasHookNotice ? "本聊天接待开关" : "本聊天由 agy 接待"),
                     cardMode.active, cardMode.available ? (cardMode.active ? "开" : "关") : null);
                 modeBounds.Offset(0,ToPixels(29,scale));
                 bool waiting = cardMode.available && cardMode.fullExecution && !cardMode.active;
-                ShowModeButton(fullExecutionButton, modeBounds, waiting ? "全量执行 · 待启用" : "agy 全量执行",
+                ShowModeButton(fullExecutionButton, modeBounds, waiting ? "全量执行 · 待启用" : HasHookNotice ? "全量执行开关" : "agy 全量执行",
                     cardMode.fullExecution && cardMode.active, cardMode.available ? (waiting ? null : cardMode.fullExecution ? "开" : "关") : null);
             }
             return true;
@@ -519,31 +525,48 @@ internal sealed class QuotaCard : Form {
         return true;
     }
     private bool pendingClick;
+    private string lastProject, lastTitle, lastRoute;
     private void ResetIdentity(IntPtr host) {
         modeHost = host; cardMode = new CardMode(); sequence++;
+        lastProject = lastTitle = lastRoute = null;
         probing = false; pendingClick = false; nextMode = DateTime.MinValue;
     }
     private void ProbeMode(string control) {
-        bool click = control != null;
+        bool click = control == "reception" || control == "fullExecution";
         var host = Desktop.ForegroundHost();
         if (!Visible || host == IntPtr.Zero || modeHost != host || showHelp || (click && (!cardMode.available || pendingClick))) return;
-        if (!click && (probing || DateTime.UtcNow < nextMode)) return;
+        if (control == null && DateTime.UtcNow < nextMode) return;
         string project = "", title = "";
         try {
             var root = UIA.AutomationElement.FromHandle(host);
-            var bar = root.FindFirst(UIA.TreeScope.Descendants, new UIA.OrCondition(
+            var bar = root.FindFirst(UIA.TreeScope.Descendants, new UIA.AndCondition(
+                new UIA.PropertyCondition(UIA.AutomationElement.IsOffscreenProperty, false), new UIA.OrCondition(
                 new UIA.PropertyCondition(UIA.AutomationElement.NameProperty, "聊天工具栏"),
-                new UIA.PropertyCondition(UIA.AutomationElement.NameProperty, "Chat toolbar")));
+                new UIA.PropertyCondition(UIA.AutomationElement.NameProperty, "Chat toolbar"),
+                new UIA.PropertyCondition(UIA.AutomationElement.NameProperty, "聊天工具列"))));
+            string documentRoute = null;
             if (bar != null) {
+                var parent = bar;
+                while (parent != null && parent.Current.ControlType != UIA.ControlType.Document)
+                    parent = UIA.TreeWalker.ControlViewWalker.GetParent(parent);
+                if (parent != null) {
+                    Uri url;
+                    var value = parent.GetCurrentPropertyValue(UIA.ValuePattern.ValueProperty, true) as string;
+                    if (Uri.TryCreate(value, UriKind.Absolute, out url) && url.Scheme == "app" && url.Host == "-") {
+                        if (url.AbsolutePath.StartsWith("/local/")) documentRoute = url.PathAndQuery;
+                        else if (url.Fragment.StartsWith("#/local/")) documentRoute = url.Fragment.Substring(1);
+                    }
+                }
                 var nodes = bar.FindAll(UIA.TreeScope.Descendants, new UIA.OrCondition(
                     new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty, UIA.ControlType.Text),
                     new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty, UIA.ControlType.Image)));
                 foreach (UIA.AutomationElement e in nodes) {
+                    if (e.Current.IsOffscreen) continue;
                     var name = e.Current.Name;
                     if (e.Current.ControlType == UIA.ControlType.Image) {
                         foreach (var prefix in new[]{"项目：","项目:","Project:","專案："}) if (name.StartsWith(prefix)) project=name.Substring(prefix.Length).Trim();
                     } else if (!String.IsNullOrWhiteSpace(name)) {
-                        if (title.Length > 0) { title = ""; break; }
+                        if (title.Length > 0 && name != title) { title = ""; break; }
                         title = name;
                     }
                 }
@@ -553,9 +576,15 @@ internal sealed class QuotaCard : Form {
             long started;
             using (var p = Process.GetProcessById((int)pid)) started = new DateTimeOffset(p.StartTime).ToUnixTimeMilliseconds();
             if (host != Desktop.ForegroundHost()) { ResetIdentity(IntPtr.Zero); return; }
+            if (lastProject != project || lastTitle != title || lastRoute != documentRoute) {
+                ResetIdentity(host);
+                lastProject = project; lastTitle = title; lastRoute = documentRoute;
+                control = null; click = false;
+                Invalidate();
+            } else if (control == null && probing) { nextMode = DateTime.UtcNow.AddSeconds(1); return; }
             probing = true; pendingClick = click;
             nextMode = DateTime.UtcNow.AddSeconds(1);
-            Emit(new {kind="chat-mode",sequence=++sequence, header=new {pid,started,hwnd=host.ToInt64(),project,title}, control, clickedToken=click ? cardMode.token : null});
+            Emit(new {kind="chat-mode",sequence=++sequence, header=new {pid,started,hwnd=host.ToInt64(),project,title,documentRoute}, control, clickedToken=click ? cardMode.token : null});
         } catch (Exception) { ResetIdentity(host); nextMode=DateTime.UtcNow.AddSeconds(1); }
     }
     private void TickWindow() {
@@ -585,12 +614,12 @@ internal sealed class QuotaCard : Form {
         scale = dpi / 96f;
         var panel = panelMonitor.Read(host, area, dpi, out anchorMode, out view);
         var bounds = view == ChatSurface.Conversation ?
-            Place(area, dpi, Groups.Length, Groups.Sum(g => g.rows.Length), out compact, panel, showHelp, false, NeedsSetup) : Rectangle.Empty;
+            Place(area, dpi, Groups.Length, Groups.Sum(g => g.rows.Length), out compact, panel, showHelp, false, HasHookNotice) : Rectangle.Empty;
         shortHelp = bounds.IsEmpty && showHelp && view == ChatSurface.Conversation;
         if (shortHelp) bounds = Place(area, dpi, Groups.Length, Groups.Sum(g => g.rows.Length), out compact, panel, true, true);
         if (bounds.IsEmpty && shortHelp) {
             showHelp = false;
-            bounds = Place(area, dpi, Groups.Length, Groups.Sum(g => g.rows.Length), out compact, panel, false, false, NeedsSetup);
+            bounds = Place(area, dpi, Groups.Length, Groups.Sum(g => g.rows.Length), out compact, panel, false, false, HasHookNotice);
         }
         string reason = Present(host, bounds, view, anchorMode);
         if (reason == null && !showHelp) ProbeMode(null);
@@ -692,7 +721,7 @@ internal sealed class QuotaCard : Form {
             HelpRows(g, w, ink, true, shortHelp);
             return;
         }
-        float offset = NeedsSetup ? SetupHeight : 0;
+        float offset = HasHookNotice ? SetupHeight : 0;
         float y = (compact ? 112 : 115) + offset;
         float resetWidth = !compact && w < 280 ? 72 : ResetWidth;
         float valueX = w - 11 - ValueWidth, resetX = valueX - resetWidth - 2;
@@ -853,6 +882,8 @@ internal sealed class QuotaCard : Form {
                 Desktop.ShowWindow(fixture.Handle, 4);
                 card.Follow(fixture.Handle, offscreen);
                 executionToggle = !card.fullExecutionButton.Button.Enabled;
+                controlsFit &= card.modeButton.Button.HideTrack && card.fullExecutionButton.Button.HideTrack &&
+                    card.modeButton.Button.SwitchLabel == "正在识别当前聊天" && card.helpButton.Button.Text == "?";
                 foreach (int dpi in new[] {96,120,144,168,192}) {
                     card.scale = dpi / 96f;
                     foreach (int width in new[] {188,260,302}) {
@@ -861,6 +892,8 @@ internal sealed class QuotaCard : Form {
                             card.cardMode = new CardMode {available = true, fullExecution = true, hookState = state,
                                 hint = state == "ready" ? null : "设置 → Hooks"};
                             card.Follow(fixture.Handle, area);
+                            string expectedHelp = state == "ready" ? "?" : state == "unknown" ? "Hooks 未核验 · 重试" : "Hooks 需处理 · 查看步骤";
+                            controlsFit &= card.helpButton.Button.Text == expectedHelp && !card.modeButton.Button.HideTrack;
                             foreach (var control in new[] {card.modeButton,card.fullExecutionButton,card.helpButton,card.updateButton}) {
                                 var button = control.Button;
                                 Size needed = TextRenderer.MeasureText(button.SwitchLabel ?? button.Text, button.Font, Size.Empty,

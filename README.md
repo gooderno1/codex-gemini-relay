@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.4.3`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.4.4`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -24,9 +24,9 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前 Windows 账户安装 Codex Gemini Relay 0.4.3。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
+> 帮我在当前 Windows 账户安装 Codex Gemini Relay 0.4.4。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.4.3 版本说明（英文）](docs/RELEASE-0.4.3.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.4.4 版本说明（英文）](docs/RELEASE-0.4.4.md)
 
 ### 用 PowerShell 安装
 

@@ -76,7 +76,7 @@ internal sealed class ModePointerFixture : Form {
                 mode.hint = "设置 → Hooks";
                 card.Present(host.Handle, host.Bounds, ChatSurface.Conversation, "accessibility");
                 Application.DoEvents();
-                var help = buttons.Single(f => f.Button.Text == "Hooks 待启用 · 查看步骤").Button;
+                var help = buttons.Single(f => f.Button.Text == "Hooks 需处理 · 查看步骤").Button;
                 var update = buttons.Single(f => f.Button.AccessibleName == "更新");
                 ClickTarget(update.Button, focus, () => updateClicked);
                 var reception = buttons.Single(f => f.Button.AccessibleName == "本聊天由 agy 接待");

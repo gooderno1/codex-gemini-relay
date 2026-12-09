@@ -18,6 +18,8 @@ test("only bind a visible title when project and current route independently agr
   assert.equal(selectChat(header,[row],[other]),null);
   assert.equal(selectChat({...header,project:"other"},[row],[id]),null);
   assert.equal(selectChat(header,[row,{...row,id:other}],[id]),null);
+  assert.equal(selectChat({...header,documentRoute:"/local/"+other},[row,{...row,id:other}],[id]).id,other);
+  assert.equal(selectChat({...header,documentRoute:"/local/"+id+"?hostId=remote"},[row],[id]),null);
 });
 test("old reception stays delegated; execution clicks bind to one chat, revision and turn time",async t=>{
   const folder=mkdtempSync(path.join(tmpdir(),"agy-mode-upgrade-")), previous=process.env.CODEX_AGY_DATA;
@@ -39,7 +41,7 @@ test("old reception stays delegated; execution clicks bind to one chat, revision
   catalog.close(); writeFileSync(path.join(folder,"session_index.jsonl"),"");
   let routeId=id;
   let hooks = {status:"ready"};
-  const inspect=cardModes({home:folder,readRoutes:()=>[routeId],checkHooks:async()=>hooks});
+  const inspect=cardModes({home:folder,readRoutes:()=>routeId ? [routeId] : [],checkHooks:async()=>hooks});
   const header={hwnd:1,title:"聊天甲",project:path.basename(folder)};
   const legacy=await inspect(header);
   assert.ok(legacy.active && !legacy.fullExecution);
@@ -65,11 +67,29 @@ test("old reception stays delegated; execution clicks bind to one chat, revision
     const again=await inspect(header);
     const delegate=await inspect(header,again.token,"fullExecution");
     assert.ok(delegate.active && !delegate.fullExecution);
-    hooks = {status:"action_required", hint:"设置 → Hooks"};
+    routeId=null;
+    const titleMatch=await inspect(header,delegate.token,"reception");
+    assert.ok(titleMatch.available && titleMatch.active && titleMatch.readOnly && !titleMatch.token);
+    assert.ok(frontdeskMode(db,root,id).active);
+    const unrecognized=await inspect({...header,title:"尚未收录"});
+    assert.ok(!unrecognized.available && !unrecognized.hookState && !unrecognized.hint);
+    routeId=id;
+    hooks = {status:"action_required", checks:[{name:"登记本条消息",status:"disabled"}], hint:"设置 → Hooks"};
     const pending = await inspect(header);
-    assert.equal(pending.active,false);
+    assert.equal(pending.active,true);
     assert.equal(pending.hookState,"action_required");
-    assert.equal(pending.hint,hooks.hint);
+    assert.equal(pending.hookLabel,"Hooks 未启用");
+    assert.match(pending.hint,/登记本条消息：未启用/);
+    hooks={status:"unknown"};
+    const unread=await inspect(header);
+    assert.ok(unread.active && unread.hookState==="unknown" && !unread.hint.includes("设置"));
+    writeFileSync(path.join(folder,".codex-global-state.json"),JSON.stringify({
+      "local-projects": {alpha:{name:"个人项目",rootPaths:[folder]},beta:{name:"团队项目",rootPaths:[folder]}},
+      "thread-project-assignments": {[id]:{projectKind:"local",projectId:"alpha"},[other]:{projectKind:"local",projectId:"beta"}}
+    }));
+    const renamed=await inspect({...header,project:"个人项目"});
+    assert.ok(renamed.available && !renamed.readOnly && renamed.active);
+    assert.equal((await inspect({...header,project:"团队项目"})).available,false);
     assert.ok(!frontdeskMode(db,root,other).fullExecution);
   } finally { db.close(); }
 });

@@ -27,7 +27,7 @@ export async function hookStatus(cwd, existing, refresh = false) {
     });
     report = hasRoutingHooks(data) ? {status:"ready", checks} : {status:"action_required", checks, hint:setupHint};
   } catch {
-    report = {status:"unknown", hint:"未能读取当前项目的 Hook 状态。请在 Codex 新窗口复查。" + setupHint};
+    report = {status:"unknown", hint:"未能读取当前项目的 Hook 状态。请在 Codex 新窗口复查。"};
   }
   finally { if (!existing && rpc) await rpc.close(); }
   last = {cwd, report, expires: Date.now() + 30000};
