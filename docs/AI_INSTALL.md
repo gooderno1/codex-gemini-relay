@@ -2,7 +2,7 @@
 
 [简体中文](AI_INSTALL.zh-CN.md) · English
 
-Use this procedure when the user wants to install version **0.4.2** into their current Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
+Use this procedure when the user wants to install version **0.4.3** into their current Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
 
 ## Answering “Can I use it now?”
 

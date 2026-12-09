@@ -2,7 +2,7 @@
 
 简体中文 · [English](AI_INSTALL.md)
 
-在 Windows 上安装 `0.4.2` 时，助手可以检查环境、注册本地插件市场、安装插件并跑测试。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
+在 Windows 上安装 `0.4.3` 时，助手可以检查环境、注册本地插件市场、安装插件并跑测试。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
 
 ## 回答「现在能用了吗？」
 
@@ -21,7 +21,7 @@ git clone https://github.com/gooderno1/codex-gemini-relay.git
 cd codex-gemini-relay
 ```
 
-确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `0.4.2`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
+确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `0.4.3`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
 
 ## 检查、安装和复查
 
