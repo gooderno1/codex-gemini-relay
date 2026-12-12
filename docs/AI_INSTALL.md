@@ -2,7 +2,7 @@
 
 [简体中文](AI_INSTALL.zh-CN.md) · English
 
-Use this procedure when the user wants to install version **0.5.1** into their current macOS or Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
+Use this procedure when the user wants to install version **0.5.2** into their current macOS or Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
 
 ## Answering “Can I use it now?”
 
@@ -36,7 +36,7 @@ node scripts/install.mjs --check --json
 
 - **Check** reads prerequisites, subscription configuration, local Codex configuration/cache and the four desktop entry files. A missing component that the installer can create is reported as `missing` or `needed`. The check does not authenticate either provider or make a model request.
 - **Dry run** reports the steps that would change the installation. Both preview modes avoid invoking the Codex CLI, which can create temporary state even when listing plugins.
-- **Install** confirms the marketplace with the CLI, registers the checkout if needed, installs `agy@codex-agy-local`, and installs the desktop entries. It then runs the project's `npm test` suite. An up-to-date installation skips the copy and registration steps.
+- **Install** confirms the marketplace with the CLI, registers the checkout if needed, installs `agy@codex-agy-local`, and installs the desktop entries. It runs the entire test suite with the current Node executable. An up-to-date installation skips the copy and registration steps.
 - **Post-check** should show `ready` for marketplace, plugin and desktop entries. Report the test result and manual steps separately. A passing file check cannot verify desktop hook trust, sign-in, quota availability or an actual model response.
 
 The JSON fields are `version`, `mode`, `ok`, `steps`, `hooks` and `manualSteps`. Each step contains `id`, `status`, `code` and `remedy`. An exit code of 1 or `ok: false` means stop and inspect the failed or blocked step. A successful check with `needed` means that installation can proceed. A successful install has completed the selected actions.
@@ -50,6 +50,8 @@ Find the `root` for `codex-agy-local` in `codex plugin marketplace list --json`.
 Report the previous and installed versions, hook status and any card notice. Ask the user to open a new Codex window to load the update. An `ahead` result preserves the newer installed version. On `error`, use the returned message to resolve the issue before retrying.
 
 ## Recovery
+
+If an older updater requires Node 24, recheck and install 0.5.2 or later. For `NODE_SQLITE_REQUIRED`, run `node -p "process.version + ' ' + process.execPath"` in a fresh terminal. The card may still use a different runtime. Use Node with built-in SQLite (22.x from 22.13, or 23.4 or later). If necessary, install Node.js 24 LTS and run `node scripts/update.mjs` from the original installation folder. Windows users can also run `Update.cmd`.
 
 | Result | Next action |
 | --- | --- |

@@ -26,7 +26,8 @@ function fixture(overrides = {}) {
       if (command.startsWith("plugin marketplace add ")) registered = true;
       else if (command.startsWith("plugin add ")) installed = true;
       else if (command === "scripts/install-desktop-skill.mjs") copied = true;
-      else if (command !== "npm test" && !command.endsWith("card-startup.ps1")) assert.fail("unexpected write");
+      else if (command === "--test test/*.test.mjs") assert.equal(binary, process.execPath);
+      else if (!command.endsWith("card-startup.ps1")) assert.fail("unexpected write");
     },
     ...overrides
   };
@@ -55,12 +56,36 @@ test("apply and reapply: one registration, one plugin install, one copy; default
   assert.equal(installed.hooks.status, "action_required");
   assert.ok((await install([], host)).ok);
   assert.equal(writes.length, 5);
-  assert.deepEqual(writes.slice(1), ["plugin add agy@codex-agy-local --json", "scripts/install-desktop-skill.mjs", "npm test", "npm test"]);
+  assert.deepEqual(writes.slice(1), ["plugin add agy@codex-agy-local --json", "scripts/install-desktop-skill.mjs", "--test test/*.test.mjs", "--test test/*.test.mjs"]);
   const optIn = await install(["--with-startup", "--skip-verify"], host);
   assert.ok(optIn.ok);
   assert.ok(writes.at(-1).endsWith("card-startup.ps1"));
   assert.equal(optIn.manualSteps.length, 2);
   assert.ok(writes.every(s => !s.includes("hooks")));
+});
+
+test("SQLite-capable runtimes verify the full suite without npm", async () => {
+  for (const node of ["22.13.0","22.23.1","23.4.0","24.0.0","25.2.1"]) {
+    let probes = 0;
+    const {host,writes} = fixture({node, sqlite:async()=>{probes++;}, findTool:async name=>{
+      assert.notEqual(name,"npm");
+      return name;
+    }});
+    assert.ok((await install([],host)).ok);
+    assert.equal(probes,1);
+    assert.equal(writes.at(-1),"--test test/*.test.mjs");
+  }
+});
+
+test("old Node and unavailable SQLite report the running version before any writes", async () => {
+  for (const node of ["22.12.0","23.3.0","24.0.0"]) {
+    const {host,writes}=fixture({node,sqlite:async()=>{throw Error("disabled");}});
+    const step=(await install([],host)).steps.find(s=>s.code==="NODE_SQLITE_REQUIRED");
+    assert.ok(step.remedy.includes(node));
+    assert.match(step.remedy,node==="24.0.0" ? /node:sqlite/ : /版本过低/);
+    assert.match(step.remedy,/Update.cmd|scripts\/update.mjs/);
+    assert.deepEqual(writes,[]);
+  }
 });
 
 test("missing tools, incompatible platform or Node, and billing settings stop writes", async () => {

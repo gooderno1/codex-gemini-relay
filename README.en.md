@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.5.1`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.5.2`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -22,15 +22,15 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 0.5.1 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 0.5.2 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.5.1 release notes](docs/RELEASE-0.5.1.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.5.2 release notes](docs/RELEASE-0.5.2.md).
 
 ### From macOS Terminal or Windows PowerShell
 
-Use Git, Node.js 24 or later (built-in SQLite), Codex Desktop and the Codex and Antigravity CLIs. Sign in to both personal subscriptions, select Gemini in agy for this workflow, and leave Antigravity overage credits off. There are no npm dependencies. The plugin uses the CLI's model selection. The desktop controls and agent instructions currently use Chinese.
+Use Git, Node.js with built-in SQLite (22.x from 22.13, or 23.4 and later), Codex Desktop and the Codex and Antigravity CLIs. We recommend Node.js 24 LTS. Sign in to both personal subscriptions, select Gemini in agy for this workflow, and leave Antigravity overage credits off. Installation and updates work without npm. The plugin uses the CLI's model selection. The desktop controls and agent instructions currently use Chinese.
 
-From the checkout, run `npm run doctor`, then `node scripts/install.mjs`. After a successful install, continue at step 2. To install manually, start at step 1.
+From the checkout, run `node scripts/install.mjs --check`, then `node scripts/install.mjs`. After a successful install, continue at step 2. To install manually, start at step 1.
 
 1. Open a terminal in the checkout and run:
 
@@ -45,13 +45,15 @@ From the checkout, run `npm run doctor`, then `node scripts/install.mjs`. After 
 
 ### On a Mac
 
-Codex Desktop and the terminal both need Node 24+ on PATH. If the terminal install succeeds but the desktop reports a missing `node`, quit Codex completely and launch `/Applications/Codex.app/Contents/MacOS/Codex` from the same terminal. Recheck the hooks in the project.
+Codex Desktop and the terminal both need a supported Node on PATH. If the terminal install succeeds but the desktop reports a missing `node`, quit Codex completely and launch `/Applications/Codex.app/Contents/MacOS/Codex` from the same terminal. Recheck the hooks in the project.
 
 Use `/agy` and `/agyoff` in the chat. Ask for the agy and Codex quotas there, or run `npm run quota:panel` and open the printed local URL. Press Ctrl+C to close the panel. The floating card, its switches and sign-in startup are Windows features. Codex handles file operations in restricted Mac chats. When explicitly asked to execute a task itself in a restricted chat, agy has access only to the supplied chat context.
 
 Run `npm run update:agy` to update. To uninstall, send `/agyoff` and run the two Codex plugin removal commands below. Chat state is stored at `~/.local/state/codex-agy/state.sqlite`.
 
 ## Update an existing installation
+
+If the 0.4.4 updater reported “Use Node.js 24+ with node:sqlite”, select **重新检查** and install 0.5.2 or later. You can retry from the same checkout even if the previous update downloaded the source. If Node is too old or SQLite is unavailable, install Node.js 24 LTS with built-in SQLite and run `Update.cmd` in the original installation folder.
 
 **On Windows, click 更新 (Update) in the top-right corner of the quota card.** Compare the installed and latest stable versions, then select 安装 (Install) for the displayed version. The window reports the installation result and hook readiness. Open **File → New Window** in Codex to load the update. You can also double-click `Update.cmd` in the original installation folder or ask Codex to update the plugin.
 

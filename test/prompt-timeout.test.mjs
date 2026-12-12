@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate as flush } from "node:timers/promises";
 import { DatabaseSync } from "node:sqlite";
-import { registerHooks } from "node:module";
+import { importFixture } from "./fixture-import.mjs";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -143,13 +143,7 @@ test("a quiet prompt continues once, then sends ACP cancel and exits before the 
       let choices=0; export const watchSilence=(label,stop)=>watch(label,stop,{interval:100,decide:async()=>++choices===1});`,
     "node:os": "export const homedir=()=>"+JSON.stringify(cwd),
   };
-  const hooks=registerHooks({resolve(s,c,next){
-    if(c.parentURL?.endsWith("antigravity.mjs?cancel-test") && Object.hasOwn(substitutes,s))
-      return {url:"data:text/javascript,"+encodeURIComponent(substitutes[s]),shortCircuit:true};
-    return next(s,c);
-  }});
-  t.after(()=>hooks.deregister());
-  const {openAgy}=await import("../plugins/agy/lib/antigravity.mjs?cancel-test");
+  const {openAgy}=await importFixture(new URL("../plugins/agy/lib/antigravity.mjs?cancel-test",import.meta.url),substitutes);
   const agy=await openAgy(cwd);
   t.after(()=>agy.close());
   await assert.rejects(agy.ask([{type:"text",text:"fixture"}],3500),/已取消/);

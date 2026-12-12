@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
+import { importFixture } from "./fixture-import.mjs";
 import { mkdtemp, mkdir, writeFile, appendFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
@@ -45,16 +45,11 @@ async function lostAcknowledgement(t,fullExecution) {
       return JSON.stringify({kind:"message",text:"读回一行结果。"});
     }}),
   };
-  const replacements={"./process.mjs":"openCodex","./antigravity.mjs":"openAgy"};
-  const hooks=registerHooks({resolve(s,c,next){
-    if(c.parentURL?.includes("/lib/submit.mjs") && Object.hasOwn(replacements,s)){
-      const n=replacements[s];
-      return {url:"data:text/javascript,"+encodeURIComponent("export const "+n+"=(...args)=>globalThis.timeoutProbe."+n+"(...args)"),shortCircuit:true};
-    }
-    return next(s,c);
-  }});
-  t.after(()=>{hooks.deregister();delete globalThis.timeoutProbe;for(const [k,v] of Object.entries(saved)){if(v===undefined)delete env[k];else env[k]=v;}});
-  const {submit}=await import("../plugins/agy/lib/submit.mjs?reconciliation-test="+fullExecution);
+  t.after(()=>{delete globalThis.timeoutProbe;for(const [k,v] of Object.entries(saved)){if(v===undefined)delete env[k];else env[k]=v;}});
+  const {submit}=await importFixture(new URL("../plugins/agy/lib/submit.mjs?reconciliation-test="+fullExecution,import.meta.url),{
+    "./process.mjs":"export const openCodex=(...args)=>globalThis.timeoutProbe.openCodex(...args)",
+    "./antigravity.mjs":"export const openAgy=(...args)=>globalThis.timeoutProbe.openAgy(...args)",
+  });
   const dispatch=()=>{throw Error("Unexpected execution permission request")};
   const first=await submit(cwd,meta,false,null,dispatch);
   if (fullExecution) {

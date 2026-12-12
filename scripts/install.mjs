@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { executable, exec, macExecutable } from "../plugins/agy/lib/process.mjs";
 import { subscriptionOnly } from "../plugins/agy/lib/antigravity.mjs";
 import { hookStatus, setupHint } from "../plugins/agy/lib/routing.mjs";
+import { runtimeIssue } from "./runtime.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const market = "codex-agy-local";
@@ -70,13 +71,6 @@ async function findTool(name) {
       if ((await stat(file).catch(() => null))?.isFile()) return file;
     }
   }
-  if (name === "npm") {
-    if (process.platform === "darwin") return macExecutable("npm");
-    const candidates = [process.env.npm_execpath, path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js")];
-    for (const file of candidates.filter(Boolean)) {
-      if (path.basename(file) === "npm-cli.js" && (await stat(file).catch(() => null))?.isFile()) return file;
-    }
-  }
   throw Error("missing tool");
 }
 
@@ -85,7 +79,7 @@ async function run(binary, args) {
   return stdout;
 }
 
-const system = { platform: process.platform, node: process.versions.node, sqlite: () => import("node:sqlite"),
+const system = { platform: process.platform, node: process.versions.node,
   subscription: subscriptionOnly, findTool, fileStatus, run, sameRoot, hookStatus };
 
 export async function install(argv, host = system) {
@@ -105,15 +99,13 @@ export async function install(argv, host = system) {
   else add("platform", "ready");
   if (host.platform === "darwin" && argv.includes("--with-startup"))
     add("configure-startup", "blocked", "WINDOWS_CARD_ONLY", "Omit --with-startup on macOS. Use npm run quota:panel to view quotas.");
-  try {
-    if (Number(host.node.split(".")[0]) < 24) throw Error();
-    await host.sqlite();
-    add("node", "ready");
-  } catch { add("node", "blocked", "NODE_SQLITE_REQUIRED", "Use Node.js 24+ with node:sqlite."); }
+  const issue = await runtimeIssue(host.node, host.sqlite);
+  if (issue) add("node", "blocked", "NODE_SQLITE_REQUIRED", issue);
+  else add("node", "ready");
   if (blocked()) return done();
 
   const bin = {};
-  for (const name of ["git", "codex", "agy", ...(!argv.includes("--skip-verify") ? ["npm"] : [])]) {
+  for (const name of ["git", "codex", "agy"]) {
     try { bin[name] = await host.findTool(name); add(name, "ready"); }
     catch { add(name, "blocked", "TOOL_MISSING", "Install or repair " + name + " and retry."); }
   }
@@ -152,9 +144,7 @@ export async function install(argv, host = system) {
   if (state?.plugin !== "ready" || state?.market !== "ready") actions.push(["install-plugin", bin.codex, ["plugin", "add", plugin, "--json"]]);
   if (entries?.some(s => s !== "ready")) actions.push(["install-desktop", process.execPath, [desktop]]);
   if (argv.includes("--with-startup")) actions.push(["configure-startup", "powershell.exe", ["-NoProfile", "-NonInteractive", "-File", "scripts/card-startup.ps1"]]);
-  if (!argv.includes("--skip-verify")) actions.push(host.platform === "darwin"
-    ? ["verify-tests", bin.npm, ["test"]]
-    : ["verify-tests", process.execPath, [bin.npm, "test"]]);
+  if (!argv.includes("--skip-verify")) actions.push(["verify-tests", process.execPath, ["--test", "test/*.test.mjs"]]);
   for (const [id, binary, args] of actions) {
     if (blocked()) { add(id, "skipped"); continue; }
     if (preview) { add(id, "planned"); continue; }

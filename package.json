@@ -1,10 +1,10 @@
 {
   "name": "codex-gemini-relay",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": "^22.13.0 || >=23.4.0"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",

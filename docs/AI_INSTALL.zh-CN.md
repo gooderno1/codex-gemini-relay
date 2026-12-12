@@ -2,7 +2,7 @@
 
 简体中文 · [English](AI_INSTALL.md)
 
-在 macOS 或 Windows 上安装 `0.5.1` 时，助手可以检查环境、注册本地插件市场、安装插件并跑测试。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
+在 macOS 或 Windows 上安装 `0.5.2` 时，助手可以检查环境、注册本地插件市场、安装插件并跑测试。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
 
 ## 回答「现在能用了吗？」
 
@@ -21,7 +21,7 @@ git clone https://github.com/gooderno1/codex-gemini-relay.git
 cd codex-gemini-relay
 ```
 
-确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `0.5.1`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
+确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `0.5.2`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
 
 ## 检查、安装和复查
 
@@ -31,7 +31,7 @@ cd codex-gemini-relay
 | --- | --- |
 | `node scripts/install.mjs --check --json` | 核对操作系统、Node.js、SQLite、Git、两个 CLI、订阅配置和桌面入口。`missing` 或 `needed` 表示组件待安装。 |
 | `node scripts/install.mjs --dry-run --json` | 查看标为 `planned` 的动作。预演只读，不会修改安装状态或发起模型请求。 |
-| `node scripts/install.mjs --json` | 注册市场、安装插件与桌面入口，默认运行 `npm test`。重复执行会识别已有组件。 |
+| `node scripts/install.mjs --json` | 注册市场、安装插件与桌面入口，默认用当前 Node 运行全部测试。重复执行会识别已有组件。 |
 | `node scripts/install.mjs --check --json` | 确认 `marketplace`、`plugin`、`desktop` 都为 `ready`。Hooks 信任状态需另行检查。 |
 
 只有用户要求登录 Windows 时启动额度卡，才加 `--with-startup`。若用户选择 `--skip-verify`，交付时说明跳过了测试。
@@ -43,6 +43,8 @@ cd codex-gemini-relay
 更新成功后报告前后版本、`hooks` 和返回的额度卡提示，请用户新建 Codex 窗口加载插件。`ahead` 表示本机版本高于最新正式版。`error` 的 `message` 给出处理方式，修复后可重跑。
 
 ## 遇到冲突
+
+- **Node 与 SQLite**（`NODE_SQLITE_REQUIRED`）。如果旧版更新器提示需要 Node 24，先重新检查并安装 0.5.2 或更高版本。支持带内置 SQLite 的 Node 22.x（从 22.13 起）或 23.4 及以上。运行 `node -p "process.version + ' ' + process.execPath"` 核对终端的 Node，额度卡可能仍使用启动时的旧版本。必要时安装 Node.js 24 LTS，打开新终端在原目录运行 `node scripts/update.mjs`。Windows 也可双击 `Update.cmd`。保留原目录与插件登记。
 
 - **旧市场路径**（`MARKETPLACE_CONFLICT`）。运行 `codex plugin marketplace list --json` 核对 `codex-agy-local` 指向哪个目录。用户明确选择迁移后，运行 `codex plugin marketplace remove codex-agy-local` 移除旧的市场登记，在新仓库重新预演并安装。保留原目录和聊天数据。
 - **自定义文件或停用状态**（`DESKTOP_CONFLICT`、`PLUGIN_DISABLED`）。说明冲突的组件，由用户决定是否保留或启用。

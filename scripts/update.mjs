@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { executable, exec } from "../plugins/agy/lib/process.mjs";
 import { compareVersions } from "../plugins/agy/lib/version.mjs";
 import { hookStatus } from "../plugins/agy/lib/routing.mjs";
+import { runtimeIssue } from "./runtime.mjs";
 
 const checkout = fileURLToPath(new URL("../", import.meta.url));
 const market = "codex-agy-local";
@@ -46,6 +47,10 @@ async function lockCheckout(root) {
 }
 
 async function update(checkOnly, expectedVersion) {
+  if (!checkOnly) {
+    const issue = await runtimeIssue();
+    if (issue) throw Error(issue);
+  }
   const root = await realpath(checkout);
   const options = {cwd:root, windowsHide:true, maxBuffer:8 * 1024 * 1024};
   async function run(bin, args, failure, timeout) {
