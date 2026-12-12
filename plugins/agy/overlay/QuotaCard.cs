@@ -426,7 +426,14 @@ internal sealed partial class QuotaCard : Form {
             Invalidate();
         };
         windowCommand=onWindowCommand ?? (action=>Emit(new {kind="window-command",action}));
-        settingsButton=new CardHelpButton(()=>windowCommand("settings"),"窗口设置");
+        settingsButton=new CardHelpButton(delegate {
+            // The non-activating button gets the input, but the tray owns the dialog.
+            // Pass the foreground request only on this click, to this tray instance.
+            uint owner;
+            if(UInt32.TryParse(Environment.GetEnvironmentVariable("CODEX_AGY_TRAY_PID"),out owner)
+                && owner>0 && owner<UInt32.MaxValue) AllowSetForegroundWindow(owner);
+            windowCommand("settings");
+        },"窗口设置");
         settingsButton.Button.Gear=true;
         settingsButton.Hint.SetToolTip(settingsButton.Button,"窗口设置");
         displayButton=new CardHelpButton(OpenDisplayMenu,"吸附");
@@ -468,6 +475,7 @@ internal sealed partial class QuotaCard : Form {
         timer.Start();
     }
     protected override bool ShowWithoutActivation { get { return true; } }
+    [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(uint processId);
     private void OpenUpdateWindow() {
         try {
             if (updateWindow != null && !updateWindow.HasExited) {

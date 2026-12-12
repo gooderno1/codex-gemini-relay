@@ -58,7 +58,7 @@ internal static class LoginEntry {
     private static string Old {get{return Path.Combine(Folder,"Codex 订阅额度.lnk");}}
     private static string Args {
         get {return "--login \""+Environment.GetEnvironmentVariable("CODEX_AGY_CARD_NODE")+"\" \""+
-            Environment.GetEnvironmentVariable("CODEX_AGY_CARD_CODEX")+"\" "+(Environment.GetEnvironmentVariable("CODEX_AGY_RELEASE")??"0.6.1");}
+            Environment.GetEnvironmentVariable("CODEX_AGY_CARD_CODEX")+"\" "+(Environment.GetEnvironmentVariable("CODEX_AGY_RELEASE")??"0.6.2");}
     }
     private static bool Owned(string file, bool old, bool exact) {
         if (!File.Exists(file)) return false;

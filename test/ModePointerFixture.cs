@@ -55,7 +55,10 @@ internal sealed class ModePointerFixture : Form {
                 host.ShowInTaskbar = false;
                 var screen = Screen.PrimaryScreen.WorkingArea;
                 host.Bounds = new Rectangle(screen.Left + 12, screen.Top + 12, 300, 365);
-                host.Show(new Owner(focus));
+                // An unrelated pinned app would promote its owned test host into
+                // the topmost band, above the normal docked card being tested.
+                if(Desktop.IsTopmost(focus)) host.Show();
+                else host.Show(new Owner(focus));
                 ShowWindow(host.Handle, 4); // SW_SHOWNOACTIVATE when the test runner starts hidden
                 SetWindowPos(host.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x13);
                 Application.DoEvents();

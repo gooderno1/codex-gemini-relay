@@ -114,7 +114,7 @@
     exitButton.addEventListener("click", () => void send(true));
     window.addEventListener("focus", () => void updateMode());
     if (parent !== window) {
-      request("ui/initialize", {protocolVersion: "2026-01-26", appInfo: {name: "agy", version: "0.6.1"}, appCapabilities: {availableDisplayModes:["fullscreen","inline"]}})
+      request("ui/initialize", {protocolVersion: "2026-01-26", appInfo: {name: "agy", version: "0.6.2"}, appCapabilities: {availableDisplayModes:["fullscreen","inline"]}})
         .then(() => {
           ready = true;
           post({method:"ui/notifications/initialized",params:{}});

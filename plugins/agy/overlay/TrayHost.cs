@@ -24,6 +24,7 @@ internal sealed class TrayHost : ApplicationContext {
     private readonly ToolStripMenuItem toggle;
     private CardOptions options, pending;
     private WindowSettings settings;
+    private bool settingsAfterDock;
     private Process worker, card;
     private DateTime noHost, dockDeadline;
     private bool closing, ready, preview, resetPending, unhealthy, restartTried;
@@ -188,7 +189,7 @@ internal sealed class TrayHost : ApplicationContext {
     private void Publish() {
         try {
             using(var p=Process.GetCurrentProcess()) File.WriteAllText(Presence,json.Serialize(new {
-                version=Environment.GetEnvironmentVariable("CODEX_AGY_RELEASE")??"0.6.1",
+                version=Environment.GetEnvironmentVariable("CODEX_AGY_RELEASE")??"0.6.2",
                 trayPid=p.Id,mode="tray-only",lifetime=options.resident?"windows-session":"plugin"
             }),new UTF8Encoding(false));
         } catch(IOException) {}
@@ -202,14 +203,32 @@ internal sealed class TrayHost : ApplicationContext {
     }
     private void SwitchDisplay(bool detached) {
         if(pending!=null) return;
-        if(settings!=null) { settings.Activate(); return; }
+        if(settings!=null) { PresentSettings(); return; }
         var next=options.Copy();
         next.detached=detached;
         Save(next,false);
     }
+    private void PresentSettings() {
+        var dialog=settings;
+        bool opening=!dialog.Visible;
+        if(dialog.WindowState==FormWindowState.Minimized) dialog.WindowState=FormWindowState.Normal;
+        var area=Screen.FromPoint(Cursor.Position).WorkingArea;
+        if(opening || !area.Contains(dialog.Bounds)) {
+            dialog.StartPosition=FormStartPosition.Manual;
+            dialog.Location=new Point(area.Left+Math.Max(0,(area.Width-dialog.Width)/2),
+                                      area.Top+Math.Max(0,(area.Height-dialog.Height)/2));
+        }
+        if(opening) dialog.Show();
+        // A hidden tray launch can suppress the first native ShowWindow.
+        if(!Desktop.IsWindowVisible(dialog.Handle) || Desktop.IsIconic(dialog.Handle))
+            Desktop.ShowWindow(dialog.Handle,9); // SW_RESTORE
+        dialog.BringToFront();
+        SetForegroundWindow(dialog.Handle);
+    }
     private void ShowSettings() {
-        if(settings!=null) {settings.Activate();return;}
-        if(pending!=null) return;
+        // Docking can take several seconds. Open with the final choice once the probe settles.
+        if(pending!=null) {settingsAfterDock=true;return;}
+        if(settings!=null) {PresentSettings();return;}
         settings=new WindowSettings(options);
         settings.TopMost=options.top;
         settings.FormClosed+=delegate {settings=null;};
@@ -223,14 +242,17 @@ internal sealed class TrayHost : ApplicationContext {
             settings.Hide();
             Save(next,settings.ResetRequested,true);
         };
-        settings.Show();
-        settings.Activate();
+        PresentSettings();
     }
     private void SaveResult(bool fromSettings,string error) {
         if(fromSettings && settings!=null) {
             if(error==null) settings.Close();
-            else {settings.Show();settings.Activate();settings.ShowError(error);}
+            else {PresentSettings();settings.ShowError(error);}
         } else if(error!=null) Warn(error);
+        if(settingsAfterDock) {
+            settingsAfterDock=false;
+            ShowSettings();
+        }
     }
     private void Save(CardOptions next,bool reset,bool fromSettings=false) {
         if ((options.detached || preview) && !next.detached) {
@@ -283,6 +305,8 @@ internal sealed class TrayHost : ApplicationContext {
             };
             start.EnvironmentVariables["CODEX_AGY_CARD_EXE"]=Application.ExecutablePath;
             start.EnvironmentVariables["CODEX_AGY_SESSION_ID"]=Session.ToString();
+            using(var owner=Process.GetCurrentProcess())
+                start.EnvironmentVariables["CODEX_AGY_TRAY_PID"]=owner.Id.ToString();
             start.EnvironmentVariables["CODEX_AGY_QUOTA_WORKER"]="1";
             var child=new Process {StartInfo=start,EnableRaisingEvents=true};
             child.OutputDataReceived+=delegate(object sender,DataReceivedEventArgs e) {

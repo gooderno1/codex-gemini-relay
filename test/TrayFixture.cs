@@ -223,10 +223,91 @@ internal static class TrayFixture {
         foreach(UIA.AutomationElement form in UIA.AutomationElement.RootElement.FindAll(UIA.TreeScope.Children,owned)) {
             var el=form.FindFirst(UIA.TreeScope.Descendants,settings);
             if(el==null || el.Current.IsOffscreen) continue;
-            ((UIA.InvokePattern)el.GetCurrentPattern(UIA.InvokePattern.Pattern)).Invoke();
+            var rect=el.Current.BoundingRectangle;
+            var point=new Point((int)(rect.X+rect.Width/2),(int)(rect.Y+rect.Height/2));
+            var handle=new IntPtr(el.Current.NativeWindowHandle);
+            uint pid;
+            Desktop.GetWindowThreadProcessId(handle,out pid);
+            if(pid!=child.Id || Desktop.WindowFromPoint(point)!=handle) continue;
+            Cursor.Position=point;
+            if(Cursor.Position!=point || Desktop.WindowFromPoint(point)!=handle) throw new Exception("child gear moved");
+            mouse_event(2,0,0,0,UIntPtr.Zero);
+            try { Thread.Sleep(55); } finally {mouse_event(4,0,0,0,UIntPtr.Zero);}
             return true;
         }
         return false;
+    }
+    static bool OnScreen(WindowSettings dlg) {
+        if(dlg==null || !dlg.Visible || !Desktop.IsWindowVisible(dlg.Handle) || Desktop.IsIconic(dlg.Handle)) return false;
+        var center=dlg.PointToScreen(new Point(dlg.ClientSize.Width/2,dlg.ClientSize.Height/2));
+        return Screen.FromPoint(center).WorkingArea.Contains(center)
+            && Desktop.GetAncestor(Desktop.WindowFromPoint(center),2)==dlg.Handle;
+    }
+    static void ShowTestCard(TrayHost tray) {
+        // Keep the synthetic child reachable without changing the tray's stored
+        // preferences or making the settings window itself always-on-top.
+        var opts=Field<CardOptions>(tray,"options").Copy();
+        opts.detached=opts.top=opts.placed=true;
+        opts.screen=Screen.PrimaryScreen.DeviceName;
+        opts.x=70; opts.y=80;
+        Invoke(tray,"Send",new {settings=opts,open=true,reset=true});
+    }
+    static void ColdStart() {
+        // No other form in the hidden tray has been shown yet.
+        CardOptions.Commit(new CardOptions {detached=true}.Stage());
+        using(var tray=(TrayHost)Activator.CreateInstance(typeof(TrayHost),Private,null,new object[]{true},null)) {
+            try {
+                Wait(()=>Field<bool>(tray,"ready"),"cold tray ready");
+                ShowTestCard(tray);
+                bool sent=false;
+                Wait(()=>sent || (sent=OpenChildSettings(Field<Process>(tray,"card"))),"first pointer click on child gear");
+                Wait(()=>Field<WindowSettings>(tray,"settings")!=null,"cold gear request reaches tray");
+                var dlg=Field<WindowSettings>(tray,"settings");
+                Wait(()=>OnScreen(dlg),"first settings opens in front and can be clicked",1600);
+                Wait(()=>Desktop.GetForegroundWindow()==dlg.Handle,"first settings gets focus",1600);
+                using(var cover=new Form {StartPosition=FormStartPosition.Manual,Bounds=dlg.Bounds}) {
+                    Application.DoEvents(); // finish the Shown focus callback before covering the form
+                    cover.Show();
+                    Desktop.ShowWindow(cover.Handle,5);
+                    cover.Activate();
+                    Wait(()=>!OnScreen(dlg) && Desktop.GetForegroundWindow()==cover.Handle,"cover the open settings window");
+                    sent=false;
+                    Wait(()=>sent || (sent=OpenChildSettings(Field<Process>(tray,"card"))),"click gear with settings covered");
+                    Wait(()=>OnScreen(dlg) && Desktop.GetForegroundWindow()==dlg.Handle,"bring covered settings to front",1600);
+                }
+                Field<CheckBox>(dlg,"remember").Checked=false;
+                dlg.WindowState=FormWindowState.Minimized;
+                Wait(()=>Desktop.IsIconic(dlg.Handle),"minimize the settings form");
+                sent=false;
+                Wait(()=>sent || (sent=OpenChildSettings(Field<Process>(tray,"card"))),"click gear again");
+                Wait(()=>OnScreen(dlg) && Desktop.GetForegroundWindow()==dlg.Handle,"gear restores existing minimized settings",1600);
+                dlg.Location=new Point(SystemInformation.VirtualScreen.Left-dlg.Width-200,0);
+                Check(!OnScreen(dlg),"move settings outside the desktop");
+                sent=false;
+                Wait(()=>sent || (sent=OpenChildSettings(Field<Process>(tray,"card"))),"gear click with settings offscreen");
+                Wait(()=>OnScreen(dlg) && Screen.FromPoint(Cursor.Position).WorkingArea.Contains(dlg.Bounds),"return settings to the clicked screen",1600);
+                Desktop.ShowWindow(dlg.Handle,0);
+                Check(!Desktop.IsWindowVisible(dlg.Handle),"simulate a native hidden window");
+                Invoke(tray,"ShowSettings");
+                Wait(()=>OnScreen(dlg),"restore a natively hidden dialog");
+                dlg.Hide();
+                Invoke(tray,"ShowSettings");
+                Wait(()=>OnScreen(dlg) && Desktop.GetForegroundWindow()==dlg.Handle,"tray restores hidden settings");
+                Check(dlg==Field<WindowSettings>(tray,"settings") && !Field<CheckBox>(dlg,"remember").Checked,
+                    "reuse one dialog and keep unsaved choices");
+                Check(!Desktop.IsTopmost(dlg.Handle),"restoring does not pin settings");
+                dlg.Close();
+                // Simulate an in-flight dock probe without using a real desktop chat.
+                Set(tray,"pending",new CardOptions());
+                Set(tray,"dockDeadline",DateTime.UtcNow.AddSeconds(4));
+                Invoke(tray,"ShowSettings");
+                Check(Field<WindowSettings>(tray,"settings")==null,"do not edit an in-flight display change");
+                Invoke(tray,"FailDock");
+                Wait(()=>OnScreen(Field<WindowSettings>(tray,"settings")),"open queued settings after failed docking");
+                Field<WindowSettings>(tray,"settings").Close();
+            } finally {Invoke(tray,"Quit",false);}
+        }
+        CardOptions.Commit(new CardOptions().Stage());
     }
     static void RunTray() {
         DateTime since=DateTime.MinValue;
@@ -279,12 +360,13 @@ internal static class TrayFixture {
                 items[1].PerformClick();
                 Wait(()=>CardOptions.Read().detached,"switch from tray");
                 Check(!LoginEntry.Enabled(),"one-off session never adds sign-in on display change");
+                ShowTestCard(tray);
                 bool sent=false;
-                Wait(()=>sent || (sent=OpenChildSettings(Field<Process>(tray,"card"))),"invoke the child card settings button");
+                Wait(()=>sent || (sent=OpenChildSettings(Field<Process>(tray,"card"))),"click the child card settings button");
                 Wait(()=>Field<WindowSettings>(tray,"settings")!=null,"card request passed through the worker to the tray");
                 var dlg=Field<WindowSettings>(tray,"settings");
                 items[2].PerformClick();
-                Check(dlg.Visible && dlg==Field<WindowSettings>(tray,"settings"),"one settings form for tray and card");
+                Check(OnScreen(dlg) && dlg==Field<WindowSettings>(tray,"settings"),"one visible settings form for tray and card");
                 Field<RadioButton>(dlg,"follow").Checked=true;
                 Field<CheckBox>(dlg,"pinned").Checked=true;
                 ((Button)dlg.AcceptButton).PerformClick();
@@ -332,7 +414,7 @@ internal static class TrayFixture {
         Environment.SetEnvironmentVariable("CODEX_AGY_BINARY",standIn);
         var original=Cursor.Position;
         string error=null;
-        try {Card();Docked();Draft();RunTray();}
+        try {ColdStart();Card();Docked();Draft();RunTray();}
         catch(Exception e) {error=e.ToString();Environment.ExitCode=1;}
         finally {
             Cursor.Position=original;
