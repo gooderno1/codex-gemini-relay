@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { command } from "../plugins/agy/overlay/overlay.mjs";
 
 const [out, ...stages] = process.argv.slice(2);
-const allowed = ["chat", "right-panel", "image-preview"];
+const allowed = ["chat", "chat-controls", "right-panel", "image-preview"];
 if (!out || !stages.length || stages.some(s => !allowed.includes(s)))
   throw new Error("指定本机记录路径和要依次验证的状态，例如 chat right-panel chat");
 const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url)));
@@ -15,8 +15,10 @@ for (const expected of stages) {
   let last;
   while (Date.now() < until) {
     try { last = await command(); } catch { last = null; }
-    const matches = last?.version === version && last.lifetime === "windows-session" && (expected === "chat" ?
+    const chat = expected === "chat" || expected === "chat-controls";
+    const matches = last?.version === version && last.lifetime === "windows-session" && (chat ?
       last.mode === "visible" && last.foregroundMatches && last.ownerMatches && last.clickThrough && last.paintedAt &&
+        (expected !== "chat-controls" || (last.modeAvailable && last.modeReadOnly === false && last.fullExecutionVisible)) &&
         last.nativeVisible && last.aboveOwner && last.systemTopmost === false :
       last.mode === "hidden" && last.reason === expected && last.nativeVisible === false);
     if (!matches) since = 0;
@@ -24,7 +26,8 @@ for (const expected of stages) {
     else if (Date.now() - since >= 450) {
       samples.push({ expected, at: new Date().toISOString(), mode: last.mode, reason: last.reason,
         nativeVisible: last.nativeVisible, aboveOwner: last.aboveOwner, systemTopmost: last.systemTopmost,
-        anchorMode: last.anchorMode, foregroundMatches: last.foregroundMatches });
+        anchorMode: last.anchorMode, foregroundMatches: last.foregroundMatches,
+        modeAvailable: last.modeAvailable, modeReadOnly: last.modeReadOnly, hookState: last.hookState });
       await writeFile(out, JSON.stringify({ version, samples }, null, 2));
       console.log(expected + " 已验证");
       verified = true;

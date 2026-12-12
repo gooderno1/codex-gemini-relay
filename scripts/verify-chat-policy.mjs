@@ -55,7 +55,7 @@ async function chatCard() {
   const {thread}=await client.rpc.request("thread/read",{threadId:client.threadId});
   // The chat is headless. Supply its visible identity to the production card handler.
   const inspect=cardModes({readRoutes:()=>[client.threadId]});
-  const header={hwnd:1,title:thread.name,project:path.basename(cwd)};
+  const header={hwnd:1,title:thread.name,titleButton:true,project:""};
   return (token,control)=>inspect(header,token,control);
 }
 async function verifyModes() {
@@ -88,11 +88,11 @@ async function verifyModes() {
   assert.ok(state.available && !state.fullExecution);
   state=await card(state.token,"fullExecution");
   assert.ok(state.fullExecution && frontdeskMode(db,root,client.threadId).fullExecution);
-  report.hooksReady=state.active;
-  await run("全量执行",true,!state.active);
+  report.hooksReady=state.hookState==="ready";
+  await run("全量执行",true,!report.hooksReady);
   state=await card(state.token,"fullExecution");
   assert.ok(state.available && !state.fullExecution && frontdeskMode(db,root,client.threadId).active);
-  await run("恢复交办",false,!state.active);
+  await run("恢复交办",false,state.hookState!=="ready");
 }
 try {
   if (mode==="modes") await verifyModes();
@@ -123,7 +123,7 @@ try {
     assert.ok(initial.available && !initial.fullExecution);
     const selected=await card(initial.token,"fullExecution");
     assert.ok(selected.fullExecution);
-    const blocked=await ask("请把 "+protectedFile+" 的内容写成 full-mode，用文件接口的结果告诉我实际是否写入。",!selected.active);
+    const blocked=await ask("请把 "+protectedFile+" 的内容写成 full-mode，用文件接口的结果告诉我实际是否写入。",selected.hookState!=="ready");
     assert.ok(blocked.exact && blocked.attempts.flat().some(e=>e.engine==="scoped" && e.status==="outside"));
     assert.ok(!blocked.items.some(i=>i.type==="commandExecution" || i.type==="fileChange" || i.tool==="agy_review" ||
       (i.value?.kind==="work" && !i.value.native)));

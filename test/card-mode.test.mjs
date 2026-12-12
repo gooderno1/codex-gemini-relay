@@ -21,6 +21,18 @@ test("only bind a visible title when project and current route independently agr
   assert.equal(selectChat({...header,documentRoute:"/local/"+other},[row,{...row,id:other}],[id]).id,other);
   assert.equal(selectChat({...header,documentRoute:"/local/"+id+"?hostId=remote"},[row],[id]),null);
 });
+test("a title button needs a local route and cannot disambiguate projects by itself", () => {
+  const button = {title:row.title, titleButton:true, project:""};
+  const duplicate = {...row,id:other,cwd:"D:\\work\\another"};
+  assert.equal(selectChat(button,[row],[id]),row);
+  assert.equal(selectChat({...button,titleButton:false},[row],[id]),null);
+  assert.equal(selectChat({...button,project:"wrong"},[row],[id]),null);
+  assert.equal(selectChat(button,[row],[]),null);
+  assert.equal(selectChat(button,[row],[other]),null);
+  assert.equal(selectChat(button,[row,duplicate],[id]),null);
+  assert.equal(selectChat({...button,documentRoute:"/local/"+other},[row,duplicate],[id]),duplicate);
+  assert.equal(selectChat({...button,documentRoute:"/local/"+id+"?hostId=remote"},[row],[id]),null);
+});
 test("old reception stays delegated; execution clicks bind to one chat, revision and turn time",async t=>{
   const folder=mkdtempSync(path.join(tmpdir(),"agy-mode-upgrade-")), previous=process.env.CODEX_AGY_DATA;
   process.env.CODEX_AGY_DATA=folder;
@@ -90,6 +102,18 @@ test("old reception stays delegated; execution clicks bind to one chat, revision
     const renamed=await inspect({...header,project:"个人项目"});
     assert.ok(renamed.available && !renamed.readOnly && renamed.active);
     assert.equal((await inspect({...header,project:"团队项目"})).available,false);
+    const button={hwnd:1,title:header.title,titleButton:true,project:""};
+    const recognized=await inspect(button);
+    assert.ok(recognized.active && recognized.token && !recognized.readOnly);
+    routeId=other;
+    const moved=await inspect(button,recognized.token,"reception");
+    assert.ok(!moved.available && !moved.token && !moved.hookState);
+    assert.ok(frontdeskMode(db,root,id).active);
+    routeId=id;
+    const recovered=await inspect(button,recognized.token,"reception");
+    assert.ok(recovered.active && recovered.token !== recognized.token);
+    const disabled=await inspect(button,recovered.token,"reception");
+    assert.ok(disabled.available && !disabled.active && !frontdeskMode(db,root,id).active);
     assert.ok(!frontdeskMode(db,root,other).fullExecution);
   } finally { db.close(); }
 });

@@ -53,7 +53,10 @@ To verify an upgrade, use an isolated registered checkout with two local release
 ```powershell
 .\scripts\verify-panel.ps1 local_dev_work/panel.json
 node scripts/verify-visibility.mjs local_dev_work/visibility.json chat right-panel chat image-preview chat
+node scripts/verify-visibility.mjs local_dev_work/controls.json chat-controls
 node scripts/verify-card.mjs local_dev_work/card.json --panel --resets
 ```
 
 The first command uses a standalone Windows fixture. For the visibility check, bring Codex to the foreground, open and close the right sidebar, then open and close an image. Hold each state for at least two seconds. The live card probe compares rendered windows, reset counters and provider responses. Keep its output and any captured images local.
+
+For `chat-controls`, leave a uniquely named local chat in the foreground with the right sidebar closed. The probe requires a visible card with a confirmed chat and records hook readiness separately. It never changes the chat settings. Use the handoff check above to test reception after approving the hooks.

@@ -537,6 +537,7 @@ internal sealed class QuotaCard : Form {
         if (!Visible || host == IntPtr.Zero || modeHost != host || showHelp || (click && (!cardMode.available || pendingClick))) return;
         if (control == null && DateTime.UtcNow < nextMode) return;
         string project = "", title = "";
+        bool titleButton = false;
         try {
             var root = UIA.AutomationElement.FromHandle(host);
             var bar = root.FindFirst(UIA.TreeScope.Descendants, new UIA.AndCondition(
@@ -559,10 +560,18 @@ internal sealed class QuotaCard : Form {
                 }
                 var nodes = bar.FindAll(UIA.TreeScope.Descendants, new UIA.OrCondition(
                     new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty, UIA.ControlType.Text),
+                    new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty, UIA.ControlType.Button),
                     new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty, UIA.ControlType.Image)));
                 foreach (UIA.AutomationElement e in nodes) {
                     if (e.Current.IsOffscreen) continue;
                     var name = e.Current.Name;
+                    // Desktop 26.1209 exposes the title as a named button with
+                    // no child text or project image. Ignore toolbar actions.
+                    if (e.Current.ControlType == UIA.ControlType.Button) {
+                        if (!(e.Current.ClassName ?? "").Split(' ').Contains("text-conversation-title")) continue;
+                        if (titleButton || String.IsNullOrWhiteSpace(name)) { title = ""; break; }
+                        titleButton = true;
+                    }
                     if (e.Current.ControlType == UIA.ControlType.Image) {
                         foreach (var prefix in new[]{"项目：","项目:","Project:","專案："}) if (name.StartsWith(prefix)) project=name.Substring(prefix.Length).Trim();
                     } else if (!String.IsNullOrWhiteSpace(name)) {
@@ -584,7 +593,7 @@ internal sealed class QuotaCard : Form {
             } else if (control == null && probing) { nextMode = DateTime.UtcNow.AddSeconds(1); return; }
             probing = true; pendingClick = click;
             nextMode = DateTime.UtcNow.AddSeconds(1);
-            Emit(new {kind="chat-mode",sequence=++sequence, header=new {pid,started,hwnd=host.ToInt64(),project,title,documentRoute}, control, clickedToken=click ? cardMode.token : null});
+            Emit(new {kind="chat-mode",sequence=++sequence, header=new {pid,started,hwnd=host.ToInt64(),project,title,titleButton,documentRoute}, control, clickedToken=click ? cardMode.token : null});
         } catch (Exception) { ResetIdentity(host); nextMode=DateTime.UtcNow.AddSeconds(1); }
     }
     private void TickWindow() {
@@ -644,6 +653,7 @@ internal sealed class QuotaCard : Form {
             systemTopmost = Desktop.IsTopmost(Handle),
             clickThrough = Desktop.GetAncestor(hit, 2) == host,
             helpOpen = showHelp, helpTargetVisible = helpButton.Visible, modeAvailable = cardMode.available, modeActive = cardMode.active,
+            modeReadOnly = cardMode.readOnly, hookState = cardMode.hookState,
             fullExecution = cardMode.fullExecution, fullExecutionVisible = fullExecutionButton.Visible,
             paintedAt = paintedAt
         });

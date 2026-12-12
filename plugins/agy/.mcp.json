@@ -20,7 +20,7 @@
       ],
       "args": [
         "-e",
-        "const path = require('node:path');\nconst { pathToFileURL } = require('node:url');\nconst codexHome = process.env.CODEX_HOME || path.join(require('node:os').homedir(), '.codex');\nconst installed = process.env.PLUGIN_ROOT || path.join(codexHome, 'plugins', 'cache', 'codex-agy-local', 'agy', '0.5.0');\nconst entry = path.isAbsolute(process.argv[1]) ? process.argv[1] : path.join(installed, 'server.mjs');\nimport(pathToFileURL(entry).href).catch(e => { console.error(e.message); process.exitCode = 1; });",
+        "const path = require('node:path');\nconst { pathToFileURL } = require('node:url');\nconst codexHome = process.env.CODEX_HOME || path.join(require('node:os').homedir(), '.codex');\nconst installed = process.env.PLUGIN_ROOT || path.join(codexHome, 'plugins', 'cache', 'codex-agy-local', 'agy', '0.5.1');\nconst entry = path.isAbsolute(process.argv[1]) ? process.argv[1] : path.join(installed, 'server.mjs');\nimport(pathToFileURL(entry).href).catch(e => { console.error(e.message); process.exitCode = 1; });",
         "${PLUGIN_ROOT}/server.mjs"
       ]
     }

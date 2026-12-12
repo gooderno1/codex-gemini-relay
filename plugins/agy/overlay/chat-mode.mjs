@@ -69,8 +69,10 @@ function routeReader() {
 }
 
 function matchesHeader(header, row) {
+  if (!header.title || row.title !== header.title) return false;
+  if (!header.project) return header.titleButton === true;
   const names = row.projectNames ?? [path.win32.basename(row.cwd)];
-  return row.title === header.title && names.some(name => name.toLowerCase() === header.project.toLowerCase());
+  return names.some(name => name.toLowerCase() === header.project.toLowerCase());
 }
 
 function projectReader(home) {
@@ -121,7 +123,7 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
   const names = new Map();
   return async function inspect(header, clickedToken, control = "reception") {
     const unknown = (label = "正在识别当前聊天") => { current = null; return { available:false, token:"", label }; };
-    if (!header?.title || !header.project) return unknown();
+    if (!header?.title || (!header.project && header.titleButton !== true)) return unknown();
     let db;
     let failureLabel = "聊天记录未能读取";
     try {
@@ -138,7 +140,7 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
       const where = named.length ? "title=? OR id IN ("+named.map(()=>"?").join(",")+")" : "title=?";
       const rows = catalog.prepare("SELECT id,cwd,title FROM threads WHERE "+where).all(header.title,...named);
       for (const row of rows) row.title = names.get(row.id) ?? row.title;
-      resolveProjects(rows);
+      if (header.project) resolveProjects(rows);
       const matches = rows.filter(row => matchesHeader(header,row));
       if (!matches.length) return unknown();
       let ids = [];
@@ -148,6 +150,9 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
       const confirmed = selectChat(header,matches,ids);
       if (!confirmed && header.documentRoute) return unknown();
       if (!confirmed && matches.length > 1) return unknown("同名聊天待区分");
+      // With no visible project, a title alone cannot even establish which
+      // project's saved settings to display. Require a matching local route.
+      if (!confirmed && !header.project) return unknown();
       const row = confirmed ?? matches[0];
       failureLabel = "接待状态未能读取";
       const root = await rootKey(row.cwd.replace(/^\\\\\?\\/,""));
