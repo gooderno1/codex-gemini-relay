@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.5.3`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.5.4`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -24,9 +24,9 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前账户安装 Codex Gemini Relay 0.5.3。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
+> 帮我在当前账户安装 Codex Gemini Relay 0.5.4。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.5.3 版本说明（英文）](docs/RELEASE-0.5.3.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.5.4 版本说明](docs/RELEASE-0.5.4.md)
 
 ### 在 macOS 终端或 Windows PowerShell 安装
 
@@ -58,7 +58,9 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 **Windows 用户可点击额度卡右上角的「更新」**。窗口会显示已安装版本和最新正式版。有新版时点击「安装」及对应版本号，完成后可看到安装结果和 Hook 状态。在 Codex 选择 **文件 → 新建窗口** 加载新版。也可双击原安装目录的 `Update.cmd`，或请 Codex 代为更新。
 
-在安装目录运行 `node scripts/update.mjs --check` 可以只查版本。运行 `node scripts/update.mjs` 执行更新。更新器从该仓库的 `origin` 选择最高的 `vX.Y.Z` 标签，沿用已登记的插件和聊天设置。网络中断后可重复运行。
+在安装目录运行 `node scripts/update.mjs --check` 检查版本和安装目录的 Hooks，不安装更新。运行 `node scripts/update.mjs` 执行更新。更新器从该仓库的 `origin` 选择最高的 `vX.Y.Z` 标签，沿用已登记的插件和聊天设置。网络中断后可重复运行。
+
+从 0.5.4 起，新版更新窗口每次检查会逐项显示安装目录的 Hooks 状态。目标聊天可能属于另一个项目，请以该聊天额度卡中的检查结果为准。从旧版升级后，关闭旧更新窗口，再从新版额度卡点「更新」即可使用新界面。
 
 从 0.5.3 起，根目录和 `docs/` 下未暂存的 Markdown、TXT 修改及新增笔记可以保留，前提是新版不改动同一路径。其他本地改动会暂停更新并列出文件名。旧更新器若卡在「原安装目录有本地修改或未跟踪文件」，请按[首次升级说明](docs/RELEASE-0.5.3.md)处理。
 
@@ -78,7 +80,9 @@ if ($LASTEXITCODE -eq 0) { node scripts/update.mjs }
 | `/agyoff` 或 `/agy off` | 退出本聊天的接待，下一条普通消息由 Codex 回复。 |
 | 额度卡的「本聊天由 agy 接待」 | 切换所选聊天的接待状态。遇到同名聊天难以识别时，在输入框里用命令。 |
 | 「agy 全量执行」 | 从下一轮起由 agy 执行和验收。关闭后恢复 Codex 执行。也可以只在一条任务里说「这次请 agy 亲自做」。 |
-| 卡片标题的 `?` 或「Hooks 待启用 · 查看步骤」 | 展开或收起接待规则。两张订阅卡显示可用的额度窗口和重置时间。 |
+| 卡片标题的 `?` 和下方的 Hooks 状态条 | 问号展开或收起说明。待处理时点状态条看逐项结果和步骤，收起后复查。就绪时点状态条可刷新，未核验时可重试。 |
+
+没有识别到聊天时，卡片保留额度和「Hooks 未核验」，隐藏开关。已选接待但 Hooks 未满足时显示「待生效」。三项都就绪后仍需本聊天开启接待，才能自动转交普通消息。
 
 ## 数据与权限
 

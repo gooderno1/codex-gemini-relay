@@ -54,5 +54,5 @@ jobs:
             assert.ok(tools.some(t => t.name === "agy_submit"));
           } finally { await rpc.close(); }
           NODE
-          node scripts/update.mjs --check --json | jq -e '.status == "current"'
+          node scripts/update.mjs --check --json | jq -e '.status == "current" and (.hooks.checks | length == 3)'
           node scripts/update.mjs --json | jq -e '.status == "current"'

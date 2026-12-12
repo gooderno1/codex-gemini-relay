@@ -175,7 +175,7 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
       const states = new Set(problems.map(c => reasons[c.status]));
       const hookLabel = states.size === 1 && !states.has(undefined) ? "Hooks " + [...states][0] : "Hooks 需处理";
       return { available:true, readOnly:!confirmed, token:current?.token ?? "", active:mode.active, fullExecution:mode.fullExecution,
-        hookState:hooks.status, hookLabel, hint:hooks.status === "unknown" ? "未能读取当前项目的 Hook 状态。" :
+        hookState:hooks.status, hookLabel, checks:hooks.checks, hint:hooks.status === "unknown" ? "未能读取当前项目的 Hook 状态。" :
           [problems.map(c => c.name + "：" + reasons[c.status]).join("；"),hooks.hint].filter(Boolean).join("。") || null };
     } catch { return unknown(failureLabel); } finally { db?.close(); }
   };

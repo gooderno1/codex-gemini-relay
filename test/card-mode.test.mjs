@@ -91,6 +91,7 @@ test("old reception stays delegated; execution clicks bind to one chat, revision
     assert.equal(pending.active,true);
     assert.equal(pending.hookState,"action_required");
     assert.equal(pending.hookLabel,"Hooks 未启用");
+    assert.deepEqual(pending.checks,hooks.checks);
     assert.match(pending.hint,/登记本条消息：未启用/);
     hooks={status:"unknown"};
     const unread=await inspect(header);

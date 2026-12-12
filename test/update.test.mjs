@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {checkLocalChanges, latestRelease} from "../scripts/update.mjs";
+import {checkLocalChanges, checkRelease, latestRelease} from "../scripts/update.mjs";
 import {readFile} from "node:fs/promises";
 import pkg from "../package.json" with {type:"json"};
 import {compareVersions, version} from "../plugins/agy/lib/version.mjs";
@@ -13,6 +13,31 @@ test("the package, plugin cache and UI resources use the same stable version", a
     const marker = file === ".mcp.json" ? "'agy', '" + version + "'" : 'version: "' + version + '"';
     assert.ok(source.includes(marker), file + " version mismatch");
   }
+});
+
+test("every check refreshes installation hooks independently of the release status", async () => {
+  const pending = {status:"action_required", checks:[{name:"登记本条消息",status:"disabled"}]};
+  let calls = 0;
+  async function probe(...args) {
+    assert.deepEqual(args, ["install", undefined, true]);
+    calls++;
+    return pending;
+  }
+  for (const [v,status] of [["1.0.0","ahead"],["2.0.0","current"],["3.0.0","available"]])
+    assert.deepEqual(await checkRelease("install","2.0.0",async()=>({version:v}),probe),
+      {installed:"2.0.0", latest:v, status, hooks:pending});
+  assert.equal(calls, 3);
+});
+
+test("offline version checks retain hook results and failed hook reads retain versions", async () => {
+  const fail = async () => { throw Error("offline"); };
+  const offline = await checkRelease("install",version,fail,async()=>({status:"ready"}));
+  assert.equal(offline.status, "error");
+  assert.equal(offline.message, "offline");
+  assert.equal(offline.hooks.status, "ready");
+  const unread = await checkRelease("install",version,async()=>({version}),fail);
+  assert.equal(unread.status, "current");
+  assert.equal(unread.hooks.status, "unknown");
 });
 
 test("select only complete stable tags and compare multi-digit versions numerically", () => {

@@ -11,7 +11,7 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 internal sealed class PluginUpdateForm : Form {
-    public sealed class Hooks { public string status { get; set; } public string hint { get; set; } }
+    public sealed class Hooks { public HookCheck[] checks { get; set; } public string status { get; set; } public string hint { get; set; } }
     public sealed class Marketplace { public string name { get; set; } public string root { get; set; } }
     public sealed class Registry { public Marketplace[] marketplaces { get; set; } }
     public sealed class Result {
@@ -23,8 +23,11 @@ internal sealed class PluginUpdateForm : Form {
         public string cardNotice { get; set; }
     }
 
-    private readonly Color accent = SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(0, 104, 98);
-    private readonly Color muted = SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(84, 100, 98);
+    private readonly Color accent = SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(9,105,218);
+    private readonly Color muted = SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(88,106,130);
+    private readonly TableLayoutPanel hookRows = new TableLayoutPanel { Dock = DockStyle.Top, Height = 124, ColumnCount = 2, RowCount = 4 };
+    private readonly Label hookSummary = HookLabel(false), hookCount = HookLabel(true);
+    private readonly Label[] names = new Label[3], states = new Label[3];
     private readonly Font bodyFont = new Font("Microsoft YaHei UI", 10);
     private readonly Font headingFont = new Font("Microsoft YaHei UI", 17, FontStyle.Bold);
     private readonly Font valueFont = new Font("Segoe UI", 20, FontStyle.Bold);
@@ -48,14 +51,14 @@ internal sealed class PluginUpdateForm : Form {
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = bodyFont;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(480, 258);
-        MinimumSize = new Size(370, 292);
+        ClientSize = new Size(504, 392);
+        MinimumSize = new Size(432, 428);
         BackColor = SystemColors.Window;
-        ForeColor = SystemColors.WindowText;
+        ForeColor = SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(52,68,92);
         ShowIcon = false;
 
-        var main = new Panel { Dock = DockStyle.Fill, Padding = new Padding(22, 18, 22, 0) };
-        var header = new TableLayoutPanel { Dock = DockStyle.Top, Height = 80, ColumnCount = 2, RowCount = 1 };
+        var main = new Panel { Dock = DockStyle.Fill, Padding = new Padding(20, 12, 20, 0) };
+        var header = new TableLayoutPanel { Dock = DockStyle.Top, Height = 69, ColumnCount = 2, RowCount = 1 };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         header.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -79,8 +82,8 @@ internal sealed class PluginUpdateForm : Form {
         header.Controls.Add(symbol, 0, 0);
         header.Controls.Add(titles, 1, 0);
 
-        var versions = new TableLayoutPanel { Dock = DockStyle.Top, Height = 86, ColumnCount = 3, RowCount = 1,
-            BackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(233, 242, 240) };
+        var versions = new TableLayoutPanel { Dock = DockStyle.Top, Height = 78, ColumnCount = 3, RowCount = 1,
+            BackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(239,246,255) };
         versions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         versions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 1));
         versions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -94,13 +97,25 @@ internal sealed class PluginUpdateForm : Form {
         detail.ContextMenuStrip = noteMenu;
         notes.Controls.Add(detail);
         notes.Resize += delegate { detail.MaximumSize = new Size(Math.Max(1, notes.ClientSize.Width - SystemInformation.VerticalScrollBarWidth), 0); };
+        hookRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        hookRows.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,105));
+        hookRows.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
+        hookRows.Controls.Add(hookSummary,0,0);
+        hookRows.Controls.Add(hookCount,1,0);
+        for (int i=0; i<3; i++) {
+            hookRows.RowStyles.Add(new RowStyle(SizeType.Percent,100f/3));
+            hookRows.Controls.Add(names[i]=HookLabel(false),0,i+1);
+            hookRows.Controls.Add(states[i]=HookLabel(true),1,i+1);
+        }
         main.Controls.Add(notes);
+        main.Controls.Add(hookRows);
+        main.Controls.Add(new Panel { Dock=DockStyle.Top, Height=11 });
         main.Controls.Add(versions);
         main.Controls.Add(header);
 
         var footer = new Panel { Dock = DockStyle.Bottom, Height = 61, Padding = new Padding(20, 0, 20, 0) };
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, 10, 0, 0) };
-        StyleAction(check, false);
+        StyleAction(check, true);
         StyleAction(install, true);
         actions.Controls.Add(install);
         actions.Controls.Add(check);
@@ -115,6 +130,33 @@ internal sealed class PluginUpdateForm : Form {
         FormClosing += delegate(object sender, FormClosingEventArgs e) {
             if (installing && e.CloseReason == CloseReason.UserClosing) e.Cancel = true;
         };
+    }
+
+    private static Label HookLabel(bool right) {
+        return new Label { Dock=DockStyle.Fill, Margin=Padding.Empty, Padding=new Padding(10,0,10,0),
+            TextAlign=right ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft, AutoEllipsis=true };
+    }
+
+    private void ShowHooks(Hooks hooks, bool loading = false) {
+        var items = hooks == null ? null : hooks.checks;
+        bool known = items != null && items.Length == 3 && items.All(item => item != null) &&
+            (hooks.status == "action_required" || hooks.status == "ready");
+        int ready = known ? items.Count(item => item.status == "ready") : 0;
+        var pending = known ? items.Where(item=>item.status!="ready").Select(item=>item.Label).Distinct().ToArray() : new string[0];
+        string summary = !known ? (loading ? "正在检查…" : "未核验") : ready == 3 ? "已就绪" :
+            pending.Length == 1 ? pending[0] : "需处理";
+        Color green = Color.FromArgb(17,107,71), amber = Color.FromArgb(140,72,0);
+        var tint = !known ? Color.FromArgb(239,246,255) : ready == 3 ? Color.FromArgb(235,249,242) : Color.FromArgb(255,245,223);
+        var ink = !known ? muted : ready == 3 ? green : amber;
+        hookSummary.Text = "安装目录的 Hooks " + summary;
+        hookCount.Text = known ? ready + "/3 就绪" : "";
+        hookCount.BackColor = hookSummary.BackColor = SystemInformation.HighContrast ? SystemColors.Control : tint;
+        hookCount.ForeColor = hookSummary.ForeColor = SystemInformation.HighContrast ? SystemColors.ControlText : ink;
+        for (int i=0;i<3;i++) {
+            names[i].Text = known ? items[i].name : "";
+            states[i].Text = known ? items[i].Label : "";
+            states[i].ForeColor = SystemInformation.HighContrast ? ForeColor : known && items[i].status=="ready" ? green : amber;
+        }
     }
 
     private Panel VersionColumn(string name, Label value, Color color) {
@@ -196,7 +238,7 @@ internal sealed class PluginUpdateForm : Form {
         output = ReadOutput(node, "scripts/update.mjs --json " + action, source.root, -1, out code);
         var result = json.Deserialize<Result>(output);
         if (result == null || String.IsNullOrEmpty(result.status)) throw new IOException("未收到更新结果。");
-        if (code != 0 || result.status == "error") throw new IOException(result.message ?? "更新器执行失败。");
+        if (code != 0 && result.status != "error") throw new IOException(result.message ?? "更新器执行失败。");
         return result;
     }
 
@@ -206,14 +248,19 @@ internal sealed class PluginUpdateForm : Form {
         installing = version != null;
         install.Visible = false;
         check.Enabled = false;
+        ShowHooks(null,true);
+        if (!installing) current.Text = latest.Text = "—";
         SetStatus(installing ? "正在安装 " + version : "正在检查正式版…", installing ? "↓" : "↻");
         ShowNote(installing ? "正在更新插件并验证安装结果，请稍候。" : "");
+        Result result = null;
         try {
-            var result = await Task.Run(() => Request(version));
+            result = await Task.Run(() => Request(version));
             if (IsDisposed) return;
+            ShowHooks(result.hooks);
+            if (!String.IsNullOrEmpty(result.installed)) current.Text = result.installed;
+            if (!String.IsNullOrEmpty(result.latest)) latest.Text = result.latest;
+            if (result.status == "error") throw new IOException(result.message ?? "更新器执行失败。");
             target = null;
-            current.Text = result.installed;
-            latest.Text = result.latest;
             var message = new StringBuilder();
             switch (result.status) {
                 case "available":
@@ -223,19 +270,23 @@ internal sealed class PluginUpdateForm : Form {
                     break;
                 case "updated":
                     SetStatus("已更新至 " + result.installed, "✓");
-                    if (result.hooks == null || !(result.hooks.hint ?? "").Contains("文件 → 新建窗口"))
+                    if (result.hooks == null || result.hooks.status != "action_required")
                         message.AppendLine("在 Codex 选择「文件 → 新建窗口」加载新版。");
                     break;
                 case "current": SetStatus("已是最新正式版", "✓"); break;
                 case "ahead": SetStatus("本机版本高于最新正式版", "✓"); break;
                 default: throw new IOException("无法识别更新结果，请重新检查。");
             }
-            if (result.hooks != null) message.AppendLine(
-                (result.hooks.hint ?? (result.hooks.status == "ready" ? "三项 agy Hooks 已就绪。" : "三项 agy Hooks 尚未核验。")));
+            if (result.hooks != null && result.hooks.status == "action_required")
+                message.AppendLine("文件 → 新建窗口，再到设置 → Hooks 逐项审阅并启用。");
+            else if (result.hooks == null || result.hooks.status != "ready")
+                message.AppendLine("未能核验安装目录的 Hooks。请重新检查。");
+            else message.AppendLine("在目标聊天查看额度卡，确认该项目的 Hooks 状态。");
             if (!String.IsNullOrEmpty(result.cardNotice)) message.AppendLine(result.cardNotice);
             ShowNote(message.ToString().TrimEnd());
         } catch (Exception error) {
             if (IsDisposed) return;
+            if (result == null) ShowHooks(null);
             target = version;
             SetStatus(installing ? "更新未完成" : "检查更新失败", "!", true);
             ShowNote(error.Message);
@@ -243,6 +294,7 @@ internal sealed class PluginUpdateForm : Form {
             busy = false;
             installing = false;
             if (!IsDisposed) {
+                StyleAction(check,target == null);
                 check.Enabled = true;
                 install.Text = "安装 " + target;
                 install.Visible = target != null;

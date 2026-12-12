@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.5.3`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.5.4`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -22,9 +22,9 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 0.5.3 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 0.5.4 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.5.3 release notes](docs/RELEASE-0.5.3.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.5.4 release notes](docs/RELEASE-0.5.4.md).
 
 ### From macOS Terminal or Windows PowerShell
 
@@ -57,7 +57,9 @@ If the 0.4.4 updater reported “Use Node.js 24+ with node:sqlite”, select **�
 
 **On Windows, click 更新 (Update) in the top-right corner of the quota card.** Compare the installed and latest stable versions, then select 安装 (Install) for the displayed version. The window reports the installation result and hook readiness. Open **File → New Window** in Codex to load the update. You can also double-click `Update.cmd` in the original installation folder or ask Codex to update the plugin.
 
-Run `node scripts/update.mjs --check` to check versions or `node scripts/update.mjs` to apply the latest `vX.Y.Z` tag from the checkout's origin. From 0.5.3, unstaged edits and untracked Markdown or TXT notes in the root or under `docs/` can stay in place if the release leaves those paths unchanged. Other changes pause the update and the dialog identifies affected files. For an older updater blocked by local edits, see the [one-time upgrade steps](docs/RELEASE-0.5.3.md).
+Run `node scripts/update.mjs --check` to check versions and installation-directory hooks or `node scripts/update.mjs` to apply the latest `vX.Y.Z` tag from the checkout's origin. From 0.5.3, unstaged edits and untracked Markdown or TXT notes in the root or under `docs/` can stay in place if the release leaves those paths unchanged. Other changes pause the update and the dialog identifies affected files. For an older updater blocked by local edits, see the [one-time upgrade steps](docs/RELEASE-0.5.3.md).
+
+After upgrading from an older build, reopen **更新** from the new quota card. The update dialog checks all three hooks for the installation directory. The card checks the selected chat's project, which can differ.
 
 **First update from 0.4.0.** Once the v0.4.1 tag is published, run these commands once in PowerShell in the original Git checkout to obtain the updater:
 
@@ -75,7 +77,9 @@ if ($LASTEXITCODE -eq 0) { node scripts/update.mjs }
 | `/agyoff` or `/agy off` | End reception in this chat. Codex answers the next ordinary message. |
 | **本聊天由 agy 接待** on the quota card | Toggle reception for the selected chat. Use the slash command when the card cannot distinguish two chat titles. |
 | **agy 全量执行** | Let agy execute and verify tasks from the next turn. Turn it off to restore Codex as executor. You can also explicitly request agy execution for one task. |
-| **?** | Show or hide the operating rules. The two subscription cards display available quota windows and reset times. |
+| **?** and the Hooks row | Toggle instructions. Select the row to see pending steps or refresh the check. Closing the instructions checks again. |
+
+When the card cannot identify the chat it hides the switches and marks Hooks as unverified. A saved reception choice can be pending while hooks still require attention.
 
 ## Data and permissions
 

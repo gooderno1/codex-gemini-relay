@@ -23,6 +23,18 @@ export function latestRelease(refs) {
   return best;
 }
 
+// The version comes from the network. A local Hook result is useful even offline.
+export async function checkRelease(root, installed, readRelease, readHooks = hookStatus) {
+  const [release, probe] = await Promise.allSettled([readRelease(), readHooks(root, undefined, true)]);
+  const hooks = probe.status === "fulfilled" ? probe.value :
+    {status:"unknown", hint:"未能读取安装目录的 Hooks，请重新检查。"};
+  if (release.status === "rejected")
+    return {installed, status:"error", message:release.reason.message, hooks};
+  const latest = release.value.version;
+  const comparison = compareVersions(installed, latest);
+  return {installed, latest, status:comparison > 0 ? "ahead" : comparison === 0 ? "current" : "available", hooks};
+}
+
 // Only pass through unstaged notes outside the code, test and plugin trees.
 // Keep the leading space in porcelain status and both sides of renames.
 export function checkLocalChanges(changes, incoming) {
@@ -91,15 +103,19 @@ async function update(checkOnly, expectedVersion) {
       throw Error("请从 Codex 已登记的原安装目录更新。可用 codex plugin marketplace list --json 查看目录。");
     const before = await installed();
     if (!before) throw Error("尚未安装 agy。请先运行 node scripts/install.mjs。");
-    const top = await git(["rev-parse","--show-toplevel"], "原安装目录需要是 Git 克隆。请按安装指南检查来源。");
-    if (path.relative(root,await realpath(top)) !== "") throw Error("安装目录与 Git 仓库根目录不一致。");
-    const refs = await git(["ls-remote","--refs","--tags","origin","refs/tags/v*"], "无法读取 origin 的正式版标签，请检查网络和仓库地址后重试。");
-    const release = latestRelease(refs);
+    const readRelease = async () => {
+      const top = await git(["rev-parse","--show-toplevel"], "原安装目录需要是 Git 克隆。请按安装指南检查来源。");
+      if (path.relative(root,await realpath(top)) !== "") throw Error("安装目录与 Git 仓库根目录不一致。");
+      const refs = await git(["ls-remote","--refs","--tags","origin","refs/tags/v*"], "无法读取 origin 的正式版标签，请检查网络和仓库地址后重试。");
+      return latestRelease(refs);
+    };
+    if (checkOnly) return await checkRelease(root, before.version, readRelease);
+    const release = await readRelease();
     if (expectedVersion && release.version !== expectedVersion)
       throw Error("最新正式版已变更，请重新检查后选择要安装的版本。");
     const comparison = compareVersions(before.version,release.version);
     const info = {installed:before.version, latest:release.version};
-    if (checkOnly || comparison > 0) return {...info, status:comparison > 0 ? "ahead" : comparison === 0 ? "current" : "available"};
+    if (comparison > 0) return {...info, status:"ahead", hooks:await hookStatus(root, undefined, true)};
     if (!before.enabled) throw Error("插件当前已停用。请先在 Codex 中确认是否启用，再更新。");
 
     const tag = "refs/tags/v" + release.version;
@@ -160,12 +176,14 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     if (args.some(a => a !== target && !["--check","--json"].includes(a))) throw Error("可用参数为 --check、--json 和 --expected-version=X.Y.Z。");
     if (!json) console.log("正在检查 Codex Gemini Relay 正式版…");
     const result = await update(args.includes("--check"), target?.split("=")[1]);
+    if (result.status === "error") process.exitCode = 1;
     if (json) console.log(JSON.stringify(result));
     else {
       const labels = {current:"已是最新正式版", ahead:"本机版本高于已发布版本", available:"有更新可用", updated:"更新成功"};
-      console.log(labels[result.status] + "。已安装 " + result.installed + "，最新正式版 " + result.latest + "。");
+      if (result.status === "error") console.log("检查更新失败。" + result.message);
+      else console.log(labels[result.status] + "。已安装 " + result.installed + "，最新正式版 " + result.latest + "。");
       if (result.status === "updated") console.log("在 Codex 选择「文件 → 新建窗口」加载新版。");
-      if (result.hooks) console.log(result.hooks.hint || "当前项目三项 agy Hooks 已就绪。");
+      if (result.hooks) console.log("安装目录 Hooks · " + (result.hooks.hint || "三项已就绪。"));
       if (result.cardNotice) console.log(result.cardNotice);
     }
   } catch (error) {

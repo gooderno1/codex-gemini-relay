@@ -59,7 +59,7 @@ internal sealed class ModePointerFixture : Form {
                 SetWindowPos(host.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x13);
                 Application.DoEvents();
                 card.Present(host.Handle, host.Bounds, ChatSurface.Conversation, "accessibility");
-                var mode = new CardMode { available = true, active = true };
+                var mode = new CardMode { available = true, active = true, hookState = "ready" };
                 typeof(QuotaCard).GetField("cardMode", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(card, mode);
                 for (int n = 0; n < 3; n++) {
                     mode.fullExecution = n == 1;
@@ -76,17 +76,25 @@ internal sealed class ModePointerFixture : Form {
                 mode.hint = "设置 → Hooks";
                 card.Present(host.Handle, host.Bounds, ChatSurface.Conversation, "accessibility");
                 Application.DoEvents();
-                var help = buttons.Single(f => f.Button.Text == "Hooks 需处理 · 查看步骤").Button;
+                var notice = buttons.Single(f => f.Button.StatusKind == "action_required").Button;
+                var help = buttons.Single(f => f.Button.AccessibleName == "agy 使用说明").Button;
                 var update = buttons.Single(f => f.Button.AccessibleName == "更新");
                 ClickTarget(update.Button, focus, () => updateClicked);
                 var reception = buttons.Single(f => f.Button.AccessibleName == "本聊天由 agy 接待");
                 Action refresh = () => card.Present(host.Handle, host.Bounds, ChatSurface.Conversation, "accessibility");
-                ClickTarget(help, focus, () => { refresh(); return !reception.Visible && !update.Visible; });
+                ClickTarget(notice, focus, () => { refresh(); return !reception.Visible && !update.Visible && !notice.Visible; });
                 helpOpened = true;
                 var body = card.PointToScreen(new Point(card.Width / 2, card.Height / 2));
                 bodyPassesThrough = Desktop.WindowFromPoint(body) == host.Handle;
                 ClickTarget(help, focus, () => { refresh(); return reception.Visible && update.Visible; });
                 helpClosed = true;
+                mode.hookState = "unknown";
+                refresh();
+                ClickTarget(notice, focus, () => controls.Count == 3 && controls[2] == "refreshHooks");
+                mode.available = false;
+                refresh();
+                if (reception.Visible || !notice.Visible) throw new InvalidOperationException("未识别聊天时应只保留提示。");
+                ClickTarget(notice, focus, () => controls.Count == 4 && controls[3] == "refreshHooks");
                 if (!bodyPassesThrough) throw new InvalidOperationException("说明正文挡住了下方窗口。");
             }
         } catch (Exception ex) { error = ex.Message; }
