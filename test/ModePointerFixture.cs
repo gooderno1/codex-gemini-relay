@@ -92,9 +92,18 @@ internal sealed class ModePointerFixture : Form {
                 refresh();
                 ClickTarget(notice, focus, () => controls.Count == 3 && controls[2] == "refreshHooks");
                 mode.available = false;
+                mode.hookState = null;
                 refresh();
                 if (reception.Visible || !notice.Visible) throw new InvalidOperationException("未识别聊天时应只保留提示。");
                 ClickTarget(notice, focus, () => controls.Count == 4 && controls[3] == "refreshHooks");
+                mode.label = "同名聊天，开关暂不可用";
+                mode.hookState = "ready";
+                refresh();
+                if (notice.StatusTitle != "Hooks 已就绪" || reception.Visible) throw new InvalidOperationException("同项目的核验状态被隐藏。");
+                mode.hookState = "action_required";
+                refresh();
+                ClickTarget(notice, focus, () => { refresh(); return !notice.Visible && !update.Visible; });
+                ClickTarget(help, focus, () => { refresh(); return notice.Visible && update.Visible && !reception.Visible; });
                 if (!bodyPassesThrough) throw new InvalidOperationException("说明正文挡住了下方窗口。");
             }
         } catch (Exception ex) { error = ex.Message; }

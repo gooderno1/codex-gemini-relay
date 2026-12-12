@@ -75,10 +75,10 @@ function matchesHeader(header, row) {
   return names.some(name => name.toLowerCase() === header.project.toLowerCase());
 }
 
+const normalizeRoot = p => path.win32.normalize(p.replace(/^\\\\\?\\/,"")).replace(/\\$/,"").toLowerCase();
 function projectReader(home) {
   const file = path.join(home,".codex-global-state.json");
   let stamp, projects, assignments;
-  const normalize = p => path.win32.normalize(p.replace(/^\\\\\?\\/,"")).replace(/\\$/,"").toLowerCase();
   return rows => {
     const info = statSync(file,{throwIfNoEntry:false});
     if (!info) return;
@@ -94,8 +94,8 @@ function projectReader(home) {
       const project = assigned?.projectKind === "local" && projects[assigned.projectId];
       if (project?.name) row.projectNames = [project.name];
       else {
-        const cwd = normalize(row.cwd);
-        const names = Object.values(projects).filter(p => p?.name && p.rootPaths?.some(root => normalize(root) === cwd)).map(p => p.name);
+        const cwd = normalizeRoot(row.cwd);
+        const names = Object.values(projects).filter(p => p?.name && p.rootPaths?.some(root => normalizeRoot(root) === cwd)).map(p => p.name);
         if (names.length) row.projectNames = names;
       }
     }
@@ -109,17 +109,32 @@ export function selectChat(header, rows, ids) {
     if (!/^\/local\/[\da-f-]{36}$/i.test(url.pathname) || (url.searchParams.get("hostId") ?? "local") !== "local") return null;
     return matches.find(row => row.id === url.pathname.slice(7)) ?? null;
   }
-  // An identical title and project can survive a navigation before the next
-  // route notification. Do not grant a write using that stale notification.
-  if (matches.length !== 1 || !ids.includes(matches[0].id)) return null;
-  return matches[0];
+  const routed = matches.filter(row => ids.includes(row.id));
+  if (routed.length !== 1) return null;
+  const row = routed[0];
+  // An attached thread can inherit its parent's title. Only the routed parent
+  // may ignore its own direct attachments in the same project. Never pick the
+  // last-used independent namesake or redirect a child's route to its parent.
+  if (matches.length > 1 && (row.parentId || !matches.every(m => m === row ||
+      (m.parentId === row.id && normalizeRoot(m.cwd) === normalizeRoot(row.cwd))))) return null;
+  return row;
+}
+
+function hookFields(hooks) {
+  const problems = hooks.checks?.filter(c => c.status !== "ready") ?? [];
+  const reasons = {missing:"未登记",disabled:"未启用",review_required:"待审阅"};
+  const states = new Set(problems.map(c => reasons[c.status]));
+  const hookLabel = hooks.status === "ready" ? "Hooks 已就绪" : hooks.status === "unknown" ? "Hooks 未核验" :
+    states.size === 1 && !states.has(undefined) ? "Hooks " + [...states][0] : "Hooks 需处理";
+  return {hookState:hooks.status, hookLabel, checks:hooks.checks, hint:hooks.status === "unknown" ? "未能读取当前项目的 Hook 状态。" :
+    [problems.map(c => c.name + "：" + reasons[c.status]).join("；"),hooks.hint].filter(Boolean).join("。") || null};
 }
 
 export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
   home = process.env.CODEX_HOME || path.join(homedir(),".codex")} = {}) {
   const indexFile = path.join(home,"session_index.jsonl");
   const resolveProjects = projectReader(home);
-  let catalog, current, indexStamp;
+  let catalog, current, indexStamp, parentColumn;
   const names = new Map();
   return async function inspect(header, clickedToken, control = "reception") {
     const unknown = (label = "正在识别当前聊天") => { current = null; return { available:false, token:"", label }; };
@@ -138,18 +153,28 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
       }
       const named = [...names].filter(([,v])=>v===header.title).map(([id])=>id);
       const where = named.length ? "title=? OR id IN ("+named.map(()=>"?").join(",")+")" : "title=?";
-      const rows = catalog.prepare("SELECT id,cwd,title FROM threads WHERE "+where).all(header.title,...named);
+      parentColumn ??= catalog.prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name='attached_thread_parent_id'").get()
+        ? "attached_thread_parent_id" : "NULL";
+      const rows = catalog.prepare("SELECT id,cwd,title,"+parentColumn+" AS parentId FROM threads WHERE "+where).all(header.title,...named);
       for (const row of rows) row.title = names.get(row.id) ?? row.title;
       if (header.project) resolveProjects(rows);
       const matches = rows.filter(row => matchesHeader(header,row));
       if (!matches.length) return unknown();
       let ids = [];
-      if (!header.documentRoute && matches.length === 1) {
+      if (!header.documentRoute) {
         try { ids = readRoutes(header); } catch { /* The foreground header still allows read-only display. */ }
       }
       const confirmed = selectChat(header,matches,ids);
       if (!confirmed && header.documentRoute) return unknown();
-      if (!confirmed && matches.length > 1) return unknown("同名聊天待区分");
+      const refresh = Boolean(clickedToken) || control === "refreshHooks";
+      if (!confirmed && matches.length > 1) {
+        const unbound = unknown("同名聊天，开关暂不可用");
+        const sameProject = matches.every(m => normalizeRoot(m.cwd) === normalizeRoot(matches[0].cwd));
+        if (!sameProject || (!header.project && !matches.some(m => ids.includes(m.id)))) return unbound;
+        // A shared project permits a read-only Hook check, never a chat toggle.
+        const root = await rootKey(matches[0].cwd.replace(/^\\\\\?\\/,""));
+        return {...unbound, ...hookFields(await checkHooks(root, undefined, refresh))};
+      }
       // With no visible project, a title alone cannot even establish which
       // project's saved settings to display. Require a matching local route.
       if (!confirmed && !header.project) return unknown();
@@ -169,14 +194,9 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
       if (!confirmed) current = null;
       else if (!same || clickedToken)
         current = { hwnd:header.hwnd, id:row.id, root, ...mode, token:randomUUID() };
-      const hooks = await checkHooks(root, undefined, Boolean(clickedToken) || control === "refreshHooks");
-      const problems = hooks.checks?.filter(c => c.status !== "ready") ?? [];
-      const reasons = {missing:"未登记",disabled:"未启用",review_required:"待审阅"};
-      const states = new Set(problems.map(c => reasons[c.status]));
-      const hookLabel = states.size === 1 && !states.has(undefined) ? "Hooks " + [...states][0] : "Hooks 需处理";
+      const hooks = await checkHooks(root, undefined, refresh);
       return { available:true, readOnly:!confirmed, token:current?.token ?? "", active:mode.active, fullExecution:mode.fullExecution,
-        hookState:hooks.status, hookLabel, checks:hooks.checks, hint:hooks.status === "unknown" ? "未能读取当前项目的 Hook 状态。" :
-          [problems.map(c => c.name + "：" + reasons[c.status]).join("；"),hooks.hint].filter(Boolean).join("。") || null };
+        ...hookFields(hooks) };
     } catch { return unknown(failureLabel); } finally { db?.close(); }
   };
 }

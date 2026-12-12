@@ -33,6 +33,76 @@ test("a title button needs a local route and cannot disambiguate projects by its
   assert.equal(selectChat({...button,documentRoute:"/local/"+other},[row,duplicate],[id]),duplicate);
   assert.equal(selectChat({...button,documentRoute:"/local/"+id+"?hostId=remote"},[row],[id]),null);
 });
+test("only a routed parent can disregard its own same-root attachments", () => {
+  const button={title:row.title,titleButton:true,project:""};
+  const child={...row,id:other,parentId:id};
+  const secondChild={...child,id:"10000000-0000-4000-8000-000000000003"};
+  const family=[child,row,secondChild];
+  assert.equal(selectChat(button,family,[id]),row);
+  for(const ids of [[],[other],[id,other],[secondChild.id],[other,secondChild.id]])
+    assert.equal(selectChat(button,family,ids),null);
+  assert.equal(selectChat(button,[row,{...child,parentId:null}],[id]),null);
+  assert.equal(selectChat(button,[row,{...child,cwd:"D:\\work\\elsewhere"}],[id]),null);
+  assert.equal(selectChat(button,[row,child,{...secondChild,parentId:other}],[id]),null);
+  assert.equal(selectChat({...button,documentRoute:"/local/"+other},family,[id]),child);
+});
+
+test("an attached title alias restores only the original controls and ambiguous projects never inherit trust",async t=>{
+  const folder=mkdtempSync(path.join(tmpdir(),"agy-same-title-")),previous=process.env.CODEX_AGY_DATA;
+  process.env.CODEX_AGY_DATA=folder;
+  const catalog=new DatabaseSync(path.join(folder,"state_5.sqlite"));
+  t.after(()=>{
+    catalog.close();
+    if(previous===undefined) delete process.env.CODEX_AGY_DATA; else process.env.CODEX_AGY_DATA=previous;
+  });
+  catalog.exec("CREATE TABLE threads(id,cwd,title,attached_thread_parent_id)");
+  const insert=catalog.prepare("INSERT INTO threads VALUES(?,?,?,?)");
+  insert.run(id,folder,"original text",null);
+  insert.run(other,folder,"different original text",id);
+  const shared="同一标题";
+  writeFileSync(path.join(folder,"session_index.jsonl"),[id,other].map(key=>JSON.stringify({id:key,thread_name:shared})).join("\n"));
+  const root=await rootKey(folder);
+  const header={hwnd:1,titleButton:true,title:shared,project:""};
+  let ids=[id],hooks={status:"ready"},lastRefresh=false,calls=0;
+  const inspect=cardModes({home:folder,readRoutes:()=>ids,checkHooks:async(dir,_,refresh)=>{
+    assert.equal(dir,root); calls++;lastRefresh=refresh;return hooks;
+  }});
+  const parent=await inspect(header);
+  assert.ok(parent.available && parent.token && !parent.readOnly && !parent.active);
+  assert.equal(parent.hookState,"ready");
+  const enabled=await inspect(header,parent.token,"reception");
+  assert.ok(enabled.active);
+  ids=[other];
+  const child=await inspect(header,enabled.token,"fullExecution");
+  assert.ok(!child.available && !child.token && !child.active && child.hookState==="ready");
+  ids=[id];
+  const recovered=await inspect(header,enabled.token,"reception");
+  assert.ok(recovered.active && !recovered.fullExecution && recovered.token!==enabled.token);
+  catalog.prepare("UPDATE threads SET attached_thread_parent_id=NULL WHERE id=?").run(other);
+  const ambiguous=await inspect(header,recovered.token,"reception");
+  assert.ok(!ambiguous.available && !ambiguous.token && ambiguous.hookState==="ready");
+  hooks={status:"action_required",checks:[{name:"登记本条消息",status:"disabled"}],hint:"设置 → Hooks"};
+  const pending=await inspect(header,null,"refreshHooks");
+  assert.ok(lastRefresh && !pending.available && !pending.token && pending.hookLabel==="Hooks 未启用");
+  assert.deepEqual(pending.checks,hooks.checks);
+  hooks={status:"unknown"};
+  assert.equal((await inspect(header)).hookState,"unknown");
+  const before=calls;
+  ids=[];
+  assert.equal((await inspect(header)).hookState,undefined);
+  ids=[id];
+  catalog.prepare("UPDATE threads SET cwd=? WHERE id=?").run(path.dirname(folder),other);
+  assert.equal((await inspect(header)).hookState,undefined);
+  assert.equal((await inspect({...header,documentRoute:"/local/"+id+"?hostId=remote"})).hookState,undefined);
+  assert.equal(calls,before);
+  const db=registry();
+  try {
+    assert.equal(frontdeskMode(db,root,id).active,true);
+    assert.equal(frontdeskMode(db,root,id).fullExecution,false);
+    assert.equal(frontdeskMode(db,root,other).active,false);
+    assert.equal(db.prepare("SELECT count(*) AS count FROM frontdesk_switches").get().count,1);
+  }finally{db.close();}
+});
 test("old reception stays delegated; execution clicks bind to one chat, revision and turn time",async t=>{
   const folder=mkdtempSync(path.join(tmpdir(),"agy-mode-upgrade-")), previous=process.env.CODEX_AGY_DATA;
   process.env.CODEX_AGY_DATA=folder;

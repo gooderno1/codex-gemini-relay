@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.5.4`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.5.5`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -24,9 +24,9 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前账户安装 Codex Gemini Relay 0.5.4。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
+> 帮我在当前账户安装 Codex Gemini Relay 0.5.5。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.5.4 版本说明](docs/RELEASE-0.5.4.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.5.5 版本说明](docs/RELEASE-0.5.5.md)
 
 ### 在 macOS 终端或 Windows PowerShell 安装
 
@@ -82,7 +82,7 @@ if ($LASTEXITCODE -eq 0) { node scripts/update.mjs }
 | 「agy 全量执行」 | 从下一轮起由 agy 执行和验收。关闭后恢复 Codex 执行。也可以只在一条任务里说「这次请 agy 亲自做」。 |
 | 卡片标题的 `?` 和下方的 Hooks 状态条 | 问号展开或收起说明。待处理时点状态条看逐项结果和步骤，收起后复查。就绪时点状态条可刷新，未核验时可重试。 |
 
-没有识别到聊天时，卡片保留额度和「Hooks 未核验」，隐藏开关。已选接待但 Hooks 未满足时显示「待生效」。三项都就绪后仍需本聊天开启接待，才能自动转交普通消息。
+项目尚未确定时，卡片显示「等待识别项目」。能确定项目但不能唯一确认聊天时，仍会核验该项目的 Hooks，两个开关暂时隐藏。只有读取检查结果失败时才显示「Hooks 未核验」。已选接待但 Hooks 未满足时显示「待生效」。三项都就绪后仍需本聊天开启接待，才能自动转交普通消息。
 
 ## 数据与权限
 

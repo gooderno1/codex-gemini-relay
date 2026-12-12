@@ -335,7 +335,7 @@ internal sealed class QuotaCard : Form {
         helpButton = new CardHelpButton(toggleHelp);
         hookButton = new CardHelpButton(delegate {
             if (!Visible || showHelp || pendingClick) return;
-            if (cardMode.available && cardMode.hookState == "action_required") toggleHelp();
+            if (cardMode.hookState == "action_required") toggleHelp();
             else clickMode("refreshHooks");
         }, "Hooks");
         updateButton = new CardHelpButton(onUpdateClick ?? OpenUpdateWindow, "更新");
@@ -506,18 +506,23 @@ internal sealed class QuotaCard : Form {
     }
     private void ShowHooks(Rectangle bounds) {
         var button = hookButton.Button;
-        string state = cardMode.available ? cardMode.hookState : null;
+        // Project readiness is independent of permission to switch this chat.
+        string state = cardMode.hookState;
         bool ready = state == "ready", pending = state == "action_required";
-        string label = ready ? "Hooks 已就绪" : pending ? (cardMode.hookLabel ?? "Hooks 需处理") : "Hooks 未核验";
+        bool noProject = !cardMode.available && String.IsNullOrEmpty(state);
+        string label = noProject ? "等待识别项目" : ready ? "Hooks 已就绪" :
+            pending ? (cardMode.hookLabel ?? "Hooks 需处理") : "Hooks 未核验";
         string action = ready ? "3/3" : pending ? (bounds.Width < 215*scale ? "步骤" : "查看步骤 ›") : "重试";
         string detail = null;
         if (!cardMode.available) {
             detail = cardMode.label;
             if (String.IsNullOrEmpty(detail) || detail == "正在识别当前聊天")
-                detail = String.IsNullOrEmpty(lastTitle) ? "打开项目聊天后自动检查" : "未识别当前聊天";
+                detail = String.IsNullOrEmpty(lastTitle) ? "进入聊天后检查 Hooks" : "未识别当前聊天";
         }
         string hint = pending ? cardMode.hint : ready ? "当前项目的三项 Hooks 已就绪，点击重新检查。" :
-            (detail ?? "读取失败") + "，点击重试。";
+            noProject ? "未确定项目，尚未检查 Hooks。点击重试。" : "未能读取当前项目的 Hooks，点击重试。";
+        if (!cardMode.available && detail != null && detail.StartsWith("同名聊天"))
+            hint += "可在当前聊天用 /agy 或 /agyoff 切换接待。";
         hookButton.ScaleText(scale);
         if (hookButton.Bounds != bounds) hookButton.Bounds = bounds;
         string text = label + " · " + action;
@@ -1009,19 +1014,24 @@ internal sealed class QuotaCard : Form {
                 card.Follow(fixture.Handle, offscreen);
                 executionToggle = !card.fullExecutionButton.Visible;
                 controlsFit &= !card.modeButton.Visible && !card.fullExecutionButton.Visible && card.hookButton.Visible &&
-                    card.hookButton.Button.StatusTitle == "Hooks 未核验" && card.helpButton.Button.Text == "?";
+                    card.hookButton.Button.StatusTitle == "等待识别项目" && card.helpButton.Button.Text == "?";
                 card.hookButton.Button.PerformClick();
                 controlsFit &= clickedControl == "refreshHooks" && !card.showHelp;
                 foreach (int dpi in new[] {96,120,144,168,192}) {
                     card.scale = dpi / 96f;
                     foreach (int width in new[] {188,260,302}) {
                         var area = new Rectangle(-20000, -20000, ToPixels(width,card.scale), ToPixels(230,card.scale));
-                        foreach (string state in new[] {"ready","action_required","unknown","unbound"}) {
-                            card.cardMode = new CardMode {available = state != "unbound", active = true, fullExecution = true,
-                                hookState = state, hint = state == "ready" ? null : "设置 → Hooks"};
+                        foreach (string state in new[] {"ready","action_required","unknown","unbound","shared-ready","shared-pending"}) {
+                            bool shared = state.StartsWith("shared-");
+                            string hookState = state == "unbound" ? null : state == "shared-ready" ? "ready" :
+                                state == "shared-pending" ? "action_required" : state;
+                            card.cardMode = new CardMode {available = state != "unbound" && !shared, active = true, fullExecution = true,
+                                label = shared ? "同名聊天，开关暂不可用" : null,
+                                hookState = hookState, hint = hookState == "ready" ? null : "设置 → Hooks"};
                             card.Follow(fixture.Handle, area);
                             var badge = card.hookButton.Button;
-                            string expected = state == "ready" ? "Hooks 已就绪" : state == "action_required" ? "Hooks 需处理" : "Hooks 未核验";
+                            string expected = hookState == "ready" ? "Hooks 已就绪" : hookState == "action_required" ? "Hooks 需处理" :
+                                hookState == null ? "等待识别项目" : "Hooks 未核验";
                             controlsFit &= badge.StatusTitle == expected && card.helpButton.Button.Text == "?" && card.hookButton.Visible;
                             controlsFit &= card.modeButton.Visible == card.cardMode.available && card.fullExecutionButton.Visible == card.cardMode.available;
                             var flags = TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
