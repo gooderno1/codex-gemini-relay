@@ -5,6 +5,18 @@ const run = promisify(execFile);
 export const quietPeriod = 10 * 60_000;
 
 async function desktopDecision(label, signal) {
+  if (process.platform === "darwin") {
+    const script = [
+      "on run argv",
+      'set choice to display dialog ((item 1 of argv) & return & return & "agy 已连续 10 分钟没有发回进展。继续等待这个任务吗？") with title "agy" buttons {"停止", "继续等待"} default button "继续等待"',
+      "return button returned of choice",
+      "end run",
+    ].join("\n");
+    const {stdout} = await run("/usr/bin/osascript", ["-e", script, label], {signal});
+    if (stdout.trim() === "继续等待") return true;
+    if (stdout.trim() === "停止") return false;
+    throw Error("未能读取等待选择。");
+  }
   const script = [
     "Add-Type -AssemblyName PresentationFramework",
     "$answer = [System.Windows.MessageBox]::Show($env:AGY_WAIT_MESSAGE, 'agy', 'YesNo', 'Question', 'Yes')",

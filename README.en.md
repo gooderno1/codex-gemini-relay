@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Windows plugin for Codex Desktop, version `0.4.4`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.5.0`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -22,17 +22,17 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 0.4.4 on this Windows account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 0.5.0 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.4.4 release notes](docs/RELEASE-0.4.4.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.5.0 release notes](docs/RELEASE-0.5.0.md).
 
-### From PowerShell
+### From macOS Terminal or Windows PowerShell
 
-Use Windows, Git, Node.js 24 or later (built-in SQLite), Codex Desktop and the Codex and Antigravity CLIs. Sign in to both personal subscriptions, select Gemini in agy for this workflow, and leave Antigravity overage credits off. There are no npm dependencies. The plugin uses the CLI's model selection. The desktop controls and agent instructions currently use Chinese.
+Use Git, Node.js 24 or later (built-in SQLite), Codex Desktop and the Codex and Antigravity CLIs. Sign in to both personal subscriptions, select Gemini in agy for this workflow, and leave Antigravity overage credits off. There are no npm dependencies. The plugin uses the CLI's model selection. The desktop controls and agent instructions currently use Chinese.
 
 From the checkout, run `npm run doctor`, then `node scripts/install.mjs`. After a successful install, continue at step 2. To install manually, start at step 1.
 
-1. Open PowerShell in the checkout and run:
+1. Open a terminal in the checkout and run:
 
    ```powershell
    codex plugin marketplace add .
@@ -43,9 +43,17 @@ From the checkout, run `npm run doctor`, then `node scripts/install.mjs`. After 
 2. In Codex, open **File → New Window** and select your chat. In **Settings → Hooks**, review the three agy hooks for registering the message, checking handoff and tool order, and checking the final reply. Automatic routing of ordinary messages needs all three. You can try an explicit `/agy <task>` first.
 3. Type `/agy`, select `prompts:agy` if the picker appears, append your task, and send. The installation ID stays `agy@codex-agy-local`.
 
+### On a Mac
+
+Codex Desktop and the terminal both need Node 24+ on PATH. If the terminal install succeeds but the desktop reports a missing `node`, quit Codex completely and launch `/Applications/Codex.app/Contents/MacOS/Codex` from the same terminal. Recheck the hooks in the project.
+
+Use `/agy` and `/agyoff` in the chat. Ask for the agy and Codex quotas there, or run `npm run quota:panel` and open the printed local URL. Press Ctrl+C to close the panel. The floating card, its switches and sign-in startup are Windows features. Codex handles file operations in restricted Mac chats. When explicitly asked to execute a task itself in a restricted chat, agy has access only to the supplied chat context.
+
+Run `npm run update:agy` to update. To uninstall, send `/agyoff` and run the two Codex plugin removal commands below. Chat state is stored at `~/.local/state/codex-agy/state.sqlite`.
+
 ## Update an existing installation
 
-**Click 更新 (Update) in the top-right corner of the quota card.** Compare the installed and latest stable versions, then select 安装 (Install) for the displayed version. The window reports the installation result and hook readiness. Open **File → New Window** in Codex to load the update. You can also double-click `Update.cmd` in the original installation folder or ask Codex to update the plugin.
+**On Windows, click 更新 (Update) in the top-right corner of the quota card.** Compare the installed and latest stable versions, then select 安装 (Install) for the displayed version. The window reports the installation result and hook readiness. Open **File → New Window** in Codex to load the update. You can also double-click `Update.cmd` in the original installation folder or ask Codex to update the plugin.
 
 Run `npm run update:agy -- --check` to check versions or `npm run update:agy` to apply the latest `vX.Y.Z` tag from the checkout's origin. Local changes and divergent commits are preserved. Rerun after resolving a conflict or connection failure.
 
@@ -71,9 +79,9 @@ if ($LASTEXITCODE -eq 0) { node scripts/update.mjs }
 
 Enabling reception sends the task, available history of **this chat** (including earlier messages), and supported original images to your signed-in Antigravity session. The bridge also reads applicable project instructions and supported tool records. During review, agy receives results and relevant tool evidence. Use a fresh chat if you want to limit the history you share. The plugin runs on your PC; both providers still process the requests made through their services.
 
-The local registry stores chat mode, session mappings and replies in `%LOCALAPPDATA%\codex-agy\state.sqlite`. Exiting reception stops future automatic handoffs. Existing records remain on disk. Each task uses the active chat's permissions and approval decisions. In restricted Windows sessions, agy's scoped file interface handles one UTF-8 file of up to 256 KiB per operation. Read-only sessions allow reads.
+On Windows, the local registry stores chat mode, session mappings and replies in `%LOCALAPPDATA%\codex-agy\state.sqlite`. Exiting reception stops future automatic handoffs. Existing records remain on disk. Each task uses the active chat's permissions and approval decisions. In restricted Windows sessions, agy's scoped file interface handles one UTF-8 file of up to 256 KiB per operation. Read-only sessions allow reads.
 
-## Quota card, startup and removal
+## Windows quota card, startup and removal
 
 Run `npm run quota:card -- start --session` to show the card for this login. It follows the foreground Codex window and hides while the right sidebar or image viewer is open. Layout detection depends on Windows UI Automation and recognizable desktop controls. Codex UI changes or a different UI language can affect detection.
 

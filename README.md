@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.4.4`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.5.0`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -24,17 +24,17 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前 Windows 账户安装 Codex Gemini Relay 0.4.4。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
+> 帮我在当前账户安装 Codex Gemini Relay 0.5.0。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.4.4 版本说明（英文）](docs/RELEASE-0.4.4.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.5.0 版本说明（英文）](docs/RELEASE-0.5.0.md)
 
-### 用 PowerShell 安装
+### 在 macOS 终端或 Windows PowerShell 安装
 
-需要 Windows、Git、Node.js 24 或更高版本（使用内置 SQLite）、Codex 桌面端，以及 Codex 和 Antigravity 两个 CLI。分别登录两端的个人订阅。要用 Gemini 沟通，在 agy 中选择 Gemini，并保持超额 credits 关闭。项目没有 npm 依赖。插件沿用 CLI 的模型选择，当前桌面控件和智能体指令使用中文。
+需要 Git、Node.js 24 或更高版本（使用内置 SQLite）、Codex 桌面端，以及 Codex 和 Antigravity 两个 CLI。分别登录两端的个人订阅。要用 Gemini 沟通，在 agy 中选择 Gemini，并保持超额 credits 关闭。项目没有 npm 依赖。插件沿用 CLI 的模型选择，当前桌面控件和智能体指令使用中文。
 
 在仓库根目录运行 `npm run doctor` 体检，再运行 `node scripts/install.mjs` 安装。脚本成功后直接看第 2 步。手动安装从第 1 步开始。
 
-1. 在仓库根目录打开 PowerShell，运行：
+1. 在仓库根目录打开终端，运行：
 
    ```powershell
    codex plugin marketplace add .
@@ -45,9 +45,16 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 2. 在 Codex 选择 **文件 → 新建窗口**，选回聊天。打开 **设置 → Hooks**，逐项审阅并启用 agy 的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。
 3. 在输入框输入 `/agy`，出现候选时选 `prompts:agy`，写上任务后发送。安装标识保留为 `agy@codex-agy-local`。
 
+### Mac 使用方式
+
+- 在终端确认 `node -v` 为 24 或更高，且 Codex 桌面端也能找到 Node。若终端安装成功、桌面却报找不到 `node`，完全退出 Codex，从同一终端运行 `/Applications/Codex.app/Contents/MacOS/Codex` 再查 Hooks。
+- 在聊天中用 `/agy` 开启接待，用 `/agyoff` 退出。需要看额度时，在聊天中请助手「查看 agy 和 Codex 额度」，也可以运行 `npm run quota:panel`，在浏览器打开终端打印的本机地址。按 Ctrl+C 关闭面板。
+- Mac 上默认由 Codex 在当前聊天执行文件操作，agy 验收。指定「这次请 agy 亲自做」时，受限聊天中的 agy 只能使用已有聊天资料。跟随窗口的浮动卡、卡片开关和登录自启动目前仅在 Windows 提供。
+- 更新用 `npm run update:agy`。卸载时先发送 `/agyoff`，再运行下方两个 `codex plugin remove` 和 `codex plugin marketplace remove` 命令。Mac 聊天状态保存在 `~/.local/state/codex-agy/state.sqlite`。
+
 ## 更新已安装的插件
 
-**点击额度卡右上角的「更新」**。窗口会显示已安装版本和最新正式版。有新版时点击「安装」及对应版本号，完成后可看到安装结果和 Hook 状态。在 Codex 选择 **文件 → 新建窗口** 加载新版。也可双击原安装目录的 `Update.cmd`，或请 Codex 代为更新。
+**Windows 用户可点击额度卡右上角的「更新」**。窗口会显示已安装版本和最新正式版。有新版时点击「安装」及对应版本号，完成后可看到安装结果和 Hook 状态。在 Codex 选择 **文件 → 新建窗口** 加载新版。也可双击原安装目录的 `Update.cmd`，或请 Codex 代为更新。
 
 在安装目录运行 `npm run update:agy -- --check` 可以只查版本。运行 `npm run update:agy` 执行更新。更新器从该仓库的 `origin` 选择最高的 `vX.Y.Z` 标签，沿用已登记的插件和聊天设置。遇到本地修改或分叉会提示处理，网络中断后可重复运行。
 
@@ -73,9 +80,9 @@ if ($LASTEXITCODE -eq 0) { node scripts/update.mjs }
 
 开启接待后，本轮任务、**当前聊天**可导出的历史（包括开启前已有的消息），以及支持的原图，会发给已登录的 Antigravity 会话。插件也会读取适用的项目指令和支持的工具记录。验收时 agy 还会收到执行结果和相关工具记录。希望限定分享范围时，可以从空聊天开始。插件在本机运行，两家服务仍会处理经各自客户端提交的请求。
 
-聊天开关、会话对应关系和回执保存在 `%LOCALAPPDATA%\codex-agy\state.sqlite`。退出接待会停止后续自动转交，已有记录保留在磁盘上。工具沿用当前聊天的权限和审批决定。Windows 受限环境中，agy 的专用文件接口每次处理一个不超过 256 KiB 的 UTF-8 文本文件，只读环境仅可读取。
+Windows 上的聊天开关、会话对应关系和回执保存在 `%LOCALAPPDATA%\codex-agy\state.sqlite`。退出接待会停止后续自动转交，已有记录保留在磁盘上。工具沿用当前聊天的权限和审批决定。Windows 受限环境中，agy 的专用文件接口每次处理一个不超过 256 KiB 的 UTF-8 文本文件，只读环境仅可读取。
 
-## 额度卡、自启动与卸载
+## Windows 额度卡、自启动与卸载
 
 运行 `npm run quota:card -- start --session` 可在本次登录显示额度卡。卡片跟随前台的 Codex 聊天，打开右侧栏或图片预览时自动隐藏。定位依赖 Windows UI Automation 和可识别的桌面控件，桌面改版或不同界面语言可能影响识别。
 

@@ -1,5 +1,5 @@
 import { spawn, execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -7,11 +7,31 @@ import { promisify } from "node:util";
 import { version } from "./version.mjs";
 
 export const exec = promisify(execFile);
+
+// GUI processes may inherit a shorter PATH than Terminal.
+export function macExecutable(name) {
+  const dirs = [
+    ...(process.env.PATH || "").split(":").filter(dir => path.isAbsolute(dir)),
+    path.dirname(process.execPath), path.join(homedir(), ".local/bin"),
+    "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
+  ];
+  if (name === "codex") dirs.push("/Applications/Codex.app/Contents/Resources");
+  for (const dir of dirs) {
+    const file = path.join(dir, name);
+    try {
+      accessSync(file, constants.X_OK);
+      if (statSync(file).isFile()) return file;
+    } catch { /* Try the next installation directory. */ }
+  }
+  throw Error(name + " executable unavailable");
+}
+
 export function executable(name) {
   const override =
     process.env[name === "agy" ? "CODEX_AGY_BINARY" : "CODEX_AGY_CODEX_BINARY"];
   if (override && path.isAbsolute(override) && existsSync(override))
     return override;
+  if (process.platform === "darwin") return macExecutable(name);
   if (process.platform !== "win32") return name;
   const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
   const user = homedir();

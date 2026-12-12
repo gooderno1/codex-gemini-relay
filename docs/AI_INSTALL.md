@@ -2,7 +2,7 @@
 
 [简体中文](AI_INSTALL.zh-CN.md) · English
 
-Use this procedure when the user wants to install version **0.4.4** into their current Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
+Use this procedure when the user wants to install version **0.5.0** into their current macOS or Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
 
 ## Answering “Can I use it now?”
 
@@ -53,7 +53,7 @@ Report the previous and installed versions, hook status and any card notice. Ask
 
 | Result | Next action |
 | --- | --- |
-| Missing tool, Windows or Node/SQLite prerequisite | Identify the prerequisite to the user. After it is available to this shell, repeat the check. |
+| Missing tool, unsupported platform or Node/SQLite prerequisite | Identify the prerequisite to the user. After it is available to this shell, repeat the check. |
 | `SUBSCRIPTION_CONFIG` | Ask the user to review their Antigravity provider and overage settings or remove metered credentials from the installer environment. Keep credentials out of messages and logs. |
 | `MARKETPLACE_CONFLICT` or `PLUGIN_DISABLED` | Show the conflict or disabled state. Leave the existing installation in place until the user chooses how to proceed. |
 | `DESKTOP_CONFLICT` | Preserve customized prompt and skill files. Compare them locally with the checkout and ask how the user wants to handle the difference. |

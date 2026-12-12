@@ -168,6 +168,8 @@ async function serve(userSession) {
 }
 
 async function main(action) {
+  if (process.platform !== "win32")
+    throw Error("桌面浮动额度卡仅支持 Windows。请运行 npm run quota:panel，打开终端显示的本机地址。");
   const userSession = process.argv.includes("--session");
   if (action === "run") { await serve(userSession); return; }
   if (action === "self-test") {

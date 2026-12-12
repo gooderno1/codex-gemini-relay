@@ -65,7 +65,7 @@ test("apply and reapply: one registration, one plugin install, one copy; default
 
 test("missing tools, incompatible platform or Node, and billing settings stop writes", async () => {
   for (const [override, code] of [
-    [{ platform: "linux" }, "WINDOWS_REQUIRED"], [{ node: "22.0.0" }, "NODE_SQLITE_REQUIRED"],
+    [{ platform: "linux" }, "UNSUPPORTED_PLATFORM"], [{ node: "22.0.0" }, "NODE_SQLITE_REQUIRED"],
     [{ findTool: async () => {throw Error();} }, "TOOL_MISSING"],
     [{ subscription: async () => {throw Error();} }, "SUBSCRIPTION_CONFIG"]
   ]) {
@@ -107,7 +107,16 @@ test("failed marketplace registration stops subsequent actions", async () => {
   assert.deepEqual(writes, []);
 });
 
-test("CLI returns JSON without creating user files; checks real billing settings in an isolated profile", { skip: process.platform !== "win32" }, async () => {
+test("Mac install plans verification and rejects Windows login startup before any writes", async () => {
+  const {host, writes} = fixture({platform:"darwin"});
+  const preview = await install(["--dry-run"], host);
+  assert.ok(preview.ok && preview.steps.some(s => s.id === "verify-tests" && s.status === "planned"));
+  const unsupported = await install(["--with-startup"], host);
+  assert.ok(!unsupported.ok && unsupported.steps.some(s => s.code === "WINDOWS_CARD_ONLY"));
+  assert.deepEqual(writes, []);
+});
+
+test("CLI returns JSON without creating user files; checks real billing settings in an isolated profile", { skip: !["win32", "darwin"].includes(process.platform) }, async () => {
   const home = await mkdtemp(path.join(tmpdir(), "relay-check-"));
   const env = { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: path.join(home, "codex"),
     GEMINI_API_KEY: "", GOOGLE_API_KEY: "", GOOGLE_GENAI_USE_VERTEXAI: "", CODEX_AGY_CODEX_BINARY: process.execPath, CODEX_AGY_BINARY: process.execPath };

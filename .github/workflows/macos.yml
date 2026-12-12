@@ -1,0 +1,58 @@
+name: macOS relay
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+      - name: Install, load the plugin and run the updater in an isolated checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/Relay Home" CODEX_HOME="$RUNNER_TEMP/Codex Home"
+          mkdir -p "$HOME/.local/bin" "$CODEX_HOME"
+          npm install --prefix "$RUNNER_TEMP/tools" @openai/codex@0.177.3
+          export PATH="$RUNNER_TEMP/tools/node_modules/.bin:$PATH"
+          # Only exercise agy discovery here. No provider account on the runner.
+          ln -s "$(command -v node)" "$HOME/.local/bin/agy"
+          version=$(node -p "require('./package.json').version")
+          git clone --bare . "$RUNNER_TEMP/origin.git"
+          git --git-dir="$RUNNER_TEMP/origin.git" tag -f "v$version" HEAD
+          git clone "$RUNNER_TEMP/origin.git" "$RUNNER_TEMP/Relay checkout"
+          cd "$RUNNER_TEMP/Relay checkout"
+          node scripts/install.mjs --check --json
+          node scripts/install.mjs --dry-run --json
+          node scripts/install.mjs --json
+          node scripts/install.mjs --check --json | jq -e '.ok and ([.steps[].status] | all(. == "ready"))'
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import path from "node:path";
+          import {readFile} from "node:fs/promises";
+          import {Rpc} from "./plugins/agy/lib/process.mjs";
+          import {version} from "./plugins/agy/lib/version.mjs";
+          const cache = path.join(process.env.CODEX_HOME, "plugins/cache/codex-agy-local/agy", version);
+          const {mcpServers} = JSON.parse(await readFile(path.join(cache, ".mcp.json")));
+          const {command,args} = mcpServers["agy-local"];
+          const rpc = new Rpc(command, args, process.cwd());
+          try {
+            const hello = await rpc.request("initialize", {});
+            assert.equal(hello.serverInfo.version, version);
+            const {tools} = await rpc.request("tools/list");
+            assert.ok(tools.some(t => t.name === "agy_submit"));
+          } finally { await rpc.close(); }
+          NODE
+          node scripts/update.mjs --check --json | jq -e '.status == "current"'
+          node scripts/update.mjs --json | jq -e '.status == "current"'

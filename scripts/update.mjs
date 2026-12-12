@@ -22,8 +22,20 @@ export function latestRelease(refs) {
   return best;
 }
 
-// Windows releases the pipe even when an update process is interrupted.
+// Both lock types are released by the OS when the owner exits unexpectedly.
 async function lockCheckout(root) {
+  if (process.platform === "darwin") {
+    const {DatabaseSync} = await import("node:sqlite");
+    const {stdout} = await exec("git", ["rev-parse", "--absolute-git-dir"], {cwd:root});
+    const db = new DatabaseSync(path.join(stdout.trimEnd(), "codex-agy-update.sqlite"));
+    try { db.exec("BEGIN IMMEDIATE"); }
+    catch (err) {
+      db.close();
+      if (err.errcode === 5) throw Error("无法取得更新锁。请等待当前更新结束后重试。");
+      throw err;
+    }
+    return db;
+  }
   const key = createHash("sha256").update(root.toLowerCase()).digest("hex").slice(0,24);
   const server = createServer(socket => socket.destroy());
   await new Promise((resolve, reject) => {
@@ -102,7 +114,7 @@ async function update(checkOnly, expectedVersion) {
     let cardNotice;
     const overlay = path.join(root,"plugins","agy","overlay","overlay.mjs");
     const {command} = await import(pathToFileURL(overlay));
-    const card = await command().catch(() => null);
+    const card = process.platform === "win32" ? await command().catch(() => null) : null;
     if (card?.lifetime === "windows-session" && compareVersions(card.version, after.version) < 0) {
       try {
         const output = await run(process.execPath,[overlay,"start","--session"],"额度卡重载失败。",30000);

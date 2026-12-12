@@ -2,7 +2,7 @@
 
 简体中文 · [English](AI_INSTALL.md)
 
-在 Windows 上安装 `0.4.4` 时，助手可以检查环境、注册本地插件市场、安装插件并跑测试。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
+在 macOS 或 Windows 上安装 `0.5.0` 时，助手可以检查环境、注册本地插件市场、安装插件并跑测试。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
 
 ## 回答「现在能用了吗？」
 
@@ -21,7 +21,7 @@ git clone https://github.com/gooderno1/codex-gemini-relay.git
 cd codex-gemini-relay
 ```
 
-确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `0.4.4`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
+确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `0.5.0`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
 
 ## 检查、安装和复查
 
@@ -29,7 +29,7 @@ cd codex-gemini-relay
 
 | 命令 | 怎么判断结果 |
 | --- | --- |
-| `node scripts/install.mjs --check --json` | 核对 Windows、Node.js、SQLite、Git、两个 CLI、订阅配置和桌面入口。`missing` 或 `needed` 表示组件待安装。 |
+| `node scripts/install.mjs --check --json` | 核对操作系统、Node.js、SQLite、Git、两个 CLI、订阅配置和桌面入口。`missing` 或 `needed` 表示组件待安装。 |
 | `node scripts/install.mjs --dry-run --json` | 查看标为 `planned` 的动作。预演只读，不会修改安装状态或发起模型请求。 |
 | `node scripts/install.mjs --json` | 注册市场、安装插件与桌面入口，默认运行 `npm test`。重复执行会识别已有组件。 |
 | `node scripts/install.mjs --check --json` | 确认 `marketplace`、`plugin`、`desktop` 都为 `ready`。Hooks 信任状态需另行检查。 |
