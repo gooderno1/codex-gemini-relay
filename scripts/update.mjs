@@ -23,6 +23,25 @@ export function latestRelease(refs) {
   return best;
 }
 
+// Only pass through unstaged notes outside the code, test and plugin trees.
+// Keep the leading space in porcelain status and both sides of renames.
+export function checkLocalChanges(changes, incoming) {
+  const key = name => name.normalize("NFC").toLowerCase();
+  const touched = new Set(incoming.split("\0").map(key));
+  const blocked = [];
+  for (const record of changes.split("\0")) {
+    if (!record) continue;
+    const status = record.slice(0,2), name = record.slice(3);
+    const note = (!name.includes("/") || name.startsWith("docs/")) && /\.(md|txt)$/i.test(name);
+    if ((status === " M" || status === "??") && note && !touched.has(key(name))) continue;
+    blocked.push(name);
+  }
+  if (blocked.length) {
+    const sample = blocked.slice(0,3).map(name => JSON.stringify(name)).join("、");
+    throw Error(`为保留本地改动，已暂停更新。请先检查 ${sample}${blocked.length > 3 ? " 等文件" : ""}。在原安装目录运行 git status，处理后重试。`);
+  }
+}
+
 // Both lock types are released by the OS when the owner exits unexpectedly.
 async function lockCheckout(root) {
   if (process.platform === "darwin") {
@@ -54,7 +73,7 @@ async function update(checkOnly, expectedVersion) {
   const root = await realpath(checkout);
   const options = {cwd:root, windowsHide:true, maxBuffer:8 * 1024 * 1024};
   async function run(bin, args, failure, timeout) {
-    try { return (await exec(bin,args,{...options,timeout})).stdout.trim(); }
+    try { return (await exec(bin,args,{...options,timeout})).stdout.trimEnd(); }
     catch { throw Error(failure); }
   }
   const git = (args, failure) => run("git", args, failure, 90000);
@@ -82,8 +101,6 @@ async function update(checkOnly, expectedVersion) {
     const info = {installed:before.version, latest:release.version};
     if (checkOnly || comparison > 0) return {...info, status:comparison > 0 ? "ahead" : comparison === 0 ? "current" : "available"};
     if (!before.enabled) throw Error("插件当前已停用。请先在 Codex 中确认是否启用，再更新。");
-    const changes = await git(["status","--porcelain","--untracked-files=normal"], "无法检查原安装目录。");
-    if (changes) throw Error("原安装目录有本地修改或未跟踪文件。请先用 git status 查看并处理，再重试更新。");
 
     const tag = "refs/tags/v" + release.version;
     await git(["fetch","--no-tags","origin",tag], "下载正式版失败，请稍后重试。");
@@ -95,6 +112,11 @@ async function update(checkOnly, expectedVersion) {
       if (manifest.name !== name || manifest.version !== release.version) throw Error("标签与安装清单的版本不一致。");
     }
     const head = await git(["rev-parse","HEAD"], "无法读取当前提交。");
+    const changes = await git(["status","--porcelain=v1","-z","--no-renames","--untracked-files=all"], "无法检查原安装目录。");
+    if (changes) {
+      const incoming = head === target ? "" : await git(["diff","--name-only","--no-renames","-z",head,target,"--"], "无法核对新版文件。");
+      checkLocalChanges(changes, incoming);
+    }
     if (head !== target) {
       const base = await git(["merge-base","HEAD",target], "安装仓库与发布版本没有共同历史。");
       if (base === target && comparison === 0)

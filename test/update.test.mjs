@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {latestRelease} from "../scripts/update.mjs";
+import {checkLocalChanges, latestRelease} from "../scripts/update.mjs";
 import {readFile} from "node:fs/promises";
 import pkg from "../package.json" with {type:"json"};
 import {compareVersions, version} from "../plugins/agy/lib/version.mjs";
@@ -27,4 +27,20 @@ test("a stable card replaces its development build and never downgrades a newer 
   assert.ok(compareVersions("0.4.1-dev.2","0.4.1-dev.10") < 0);
   assert.ok(compareVersions("0.4.10","0.4.2") > 0);
   assert.equal(compareVersions("0.4.1","0.4.1"), 0);
+});
+
+test("updater preserves unrelated root and docs notes even when registration lags behind HEAD", () => {
+  const status = " M AGENTS.md\0?? docs/私人 笔记.txt\0?? local.md\0";
+  checkLocalChanges(status, "");
+  checkLocalChanges(status, "package.json\0plugins/agy/server.mjs\0");
+  assert.throws(() => checkLocalChanges(status, "agents.md\0"), /AGENTS\.md/);
+  assert.throws(() => checkLocalChanges(status, "docs/私人 笔记.txt\0"), /私人 笔记/);
+});
+
+test("updater names unsafe changes and protects staged files, deletions and runtime content", () => {
+  for (const record of ["M  AGENTS.md"," D README.md","UU docs/guide.md","?? test/check.test.mjs",
+    " M plugins/agy/lib/frontdesk-agent.md","?? desktop-prompts/extra.md"," M scripts/update.mjs"]) {
+    assert.throws(() => checkLocalChanges("?? safe.txt\0"+record+"\0", ""), error =>
+      error.message.includes(record.slice(3)) && !error.message.includes("safe.txt"));
+  }
 });
