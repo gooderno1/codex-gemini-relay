@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.6.2`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.6.3`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -22,9 +22,9 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 0.6.2 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 0.6.3 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.6.2 release notes](docs/RELEASE-0.6.2.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.6.3 release notes](docs/RELEASE-0.6.3.md).
 
 ### From macOS Terminal or Windows PowerShell
 
@@ -55,7 +55,7 @@ Run `npm run update:agy` to update. To uninstall, send `/agyoff` and run the two
 
 If the 0.4.4 updater reported “Use Node.js 24+ with node:sqlite”, select **重新检查** and install 0.5.2 or later. You can retry from the same checkout even if the previous update downloaded the source. If Node is too old or SQLite is unavailable, install Node.js 24 LTS with built-in SQLite and run `Update.cmd` in the original installation folder.
 
-**On Windows, click 更新 (Update) in the top-right corner of the quota card.** From version 0.6.0 you can also right-click the tray icon and select 检查更新 (Check for updates). Compare the installed and latest stable versions, then select 安装 (Install) for the displayed version. The window reports the installation result and hook readiness. Open **File → New Window** in Codex to load the update. You can also double-click `Update.cmd` in the original installation folder or ask Codex to update the plugin.
+**On Windows, click 更新 (Update) in the top-right corner of the quota card.** From version 0.6.0 you can also right-click the tray icon and select 检查更新 (Check for updates). Compare the installed and latest stable versions, then select 安装 (Install) for the displayed version. The window reports the installation result and hook readiness. Long messages scroll. Select text or right-click the message to copy it. Open **File → New Window** in Codex to load the update. You can also double-click `Update.cmd` in the original installation folder or ask Codex to update the plugin.
 
 Run `node scripts/update.mjs --check` to check versions and installation-directory hooks or `node scripts/update.mjs` to apply the latest `vX.Y.Z` tag from the checkout's origin. From 0.5.3, unstaged edits and untracked Markdown or TXT notes in the root or under `docs/` can stay in place if the release leaves those paths unchanged. Other changes pause the update and the dialog identifies affected files. For an older updater blocked by local edits, see the [one-time upgrade steps](docs/RELEASE-0.5.3.md).
 

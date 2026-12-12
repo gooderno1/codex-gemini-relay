@@ -156,7 +156,9 @@ internal sealed class Owner : IWin32Window {
 // Only this small target accepts pointer input. The quota body remains a
 // transparent layered window so clicks outside it reach the original host.
 internal sealed class PointerButton : Button {
-    private bool pressed;
+    private bool pressed,hot;
+    protected override void OnMouseEnter(EventArgs e) {base.OnMouseEnter(e);hot=true;Invalidate();}
+    protected override void OnMouseLeave(EventArgs e) {base.OnMouseLeave(e);hot=false;Invalidate();}
     internal string Token, PressedToken;
     internal string SwitchLabel;
     internal bool SwitchOn, Dark, Gear, Selector, IsTitle;
@@ -164,12 +166,9 @@ internal sealed class PointerButton : Button {
     private void DrawStatus(Graphics g, float s, TextFormatFlags flags) {
         bool ok = StatusKind == "ready", pending = StatusKind == "action_required";
         bool neutral = StatusKind=="draft" || StatusKind=="locating";
-        Color tint = ok ? (Dark ? Color.FromArgb(32,75,66) : Color.FromArgb(235,249,242)) :
-            pending ? (Dark ? Color.FromArgb(95,66,32) : Color.FromArgb(255,245,223)) :
-            (Dark ? Color.FromArgb(48,72,104) : Color.FromArgb(239,246,255));
-        Color ink = ok ? (Dark ? Color.FromArgb(150,238,197) : Color.FromArgb(17,107,71)) :
-            pending ? (Dark ? Color.FromArgb(255,220,156) : Color.FromArgb(140,72,0)) :
-            (Dark ? Color.FromArgb(190,222,255) : Color.FromArgb(43,87,131));
+        var palette=new RelayPalette(Dark);
+        Color tint=ok?palette.GoodFill:pending?palette.PendingFill:palette.Info;
+        Color ink=ok?palette.Good:pending?palette.Pending:palette.Blue;
         if(neutral) {
             tint=Dark ? Color.FromArgb(55,68,86) : Color.FromArgb(242,245,249);
             ink=Dark ? Color.FromArgb(210,223,241) : Color.FromArgb(66,86,110);
@@ -207,57 +206,64 @@ internal sealed class PointerButton : Button {
         float s = Font.Size / 12f;
         int pad = (int)Math.Round(6 * s);
         var ink = Enabled ? ForeColor : SystemColors.GrayText;
-        var line = Dark ? Color.FromArgb(75,89,108) : Color.FromArgb(229,237,246);
         var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         if (StatusTitle != null) { DrawStatus(g,s,flags); return; }
-        if (Gear) {
-            using(var font=new Font("Segoe MDL2 Assets",16*s,GraphicsUnit.Pixel))
-                TextRenderer.DrawText(g,"\uE713",font,ClientRectangle,ForeColor,flags|TextFormatFlags.HorizontalCenter);
+        var palette=new RelayPalette(Dark);
+        bool contrast=SystemInformation.HighContrast;
+        bool hover=hot && Enabled;
+        var edgeInk=contrast?palette.Ink:Color.FromArgb(84,palette.Blue);
+        var textInk=hover && contrast?SystemColors.HighlightText:palette.Blue;
+        var box=new RectangleF(1,1,Width-3,Height-3);
+        if(Gear || Text=="×") {
+            if(hover) {
+                using(var bg=new SolidBrush(palette.Hover))
+                using(var edge=QuotaCard.Rounded(box,6*s)) g.FillPath(bg,edge);
+            }
+            Color color=hover?textInk:palette.Muted;
+            if(Gear) {
+                using(var font=new Font("Segoe MDL2 Assets",16*s,GraphicsUnit.Pixel))
+                    TextRenderer.DrawText(g,"\uE713",font,ClientRectangle,color,flags|TextFormatFlags.HorizontalCenter);
+            } else {
+                float x=Width/2f,y=Height/2f;
+                using(var pen=new Pen(color,1.55f*s)) {
+                    pen.StartCap=pen.EndCap=LineCap.Round;
+                    g.DrawLine(pen,x-4*s,y-4*s,x+4*s,y+4*s);
+                    g.DrawLine(pen,x-4*s,y+4*s,x+4*s,y-4*s);
+                }
+            }
             return;
         }
-        if (Selector) {
-            var accent=SystemInformation.HighContrast||IsTitle ? ForeColor :
-                Dark ? Color.FromArgb(183,218,255) : Color.FromArgb(19,99,195);
-            if(!IsTitle) {
-                using(var bg=new SolidBrush(SystemInformation.HighContrast ? BackColor :
-                    Dark ? Color.FromArgb(44,73,110):Color.FromArgb(236,245,255)))
-                using(var edge=QuotaCard.Rounded(new RectangleF(1,1,Width-3,Height-3),6*s))
-                using(var pen=new Pen(Color.FromArgb(72,accent),s)) {g.FillPath(bg,edge);g.DrawPath(pen,edge);}
-            }
-            using(var f=new Font(Font.FontFamily,(IsTitle?15:12)*s,IsTitle?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
-                TextRenderer.DrawText(g,Text,f,new Rectangle(0,0,Width-(int)(11*s),Height),accent,flags|TextFormatFlags.HorizontalCenter);
-            float x=Width-(IsTitle?7:10)*s, y=Height/2f;
-            using(var pen=new Pen(accent,1.45f*s)) g.DrawLines(pen,new[]{
-                new PointF(x-3*s,y-s),new PointF(x,y+2*s),new PointF(x+3*s,y-s)});
-            return;
-        }
-        if (SwitchLabel == null) {
-            var box = new RectangleF(1, 1, Width - 3, Height - 3);
-            if (Text=="×") {
-                using(var pen=new Pen(ink,Math.Max(1,1.4f*s))) {
-                    g.DrawLine(pen,Width*.31f,Height*.31f,Width*.69f,Height*.69f);
-                    g.DrawLine(pen,Width*.69f,Height*.31f,Width*.31f,Height*.69f);
+        if(SwitchLabel==null) {
+            bool help=Text=="?";
+            if(!IsTitle || hover) {
+                Color fill=hover?palette.Hover:help?palette.Surface:palette.Info;
+                using(var bg=new SolidBrush(fill))
+                using(var edge=QuotaCard.Rounded(box,help?box.Height/2:6*s))
+                using(var pen=new Pen(hover?palette.Blue:edgeInk,s)) {
+                    g.FillPath(bg,edge);
+                    g.DrawPath(pen,edge);
                 }
-                return;
             }
-            bool update = Text == "更新" && !SystemInformation.HighContrast;
-            using (var pen = new Pen(Dark ? Color.FromArgb(114,139,165) : Color.FromArgb(191,209,230), Math.Max(1,s)))
-            using (var edge = QuotaCard.Rounded(box, Text == "?" ? box.Height / 2 : 5 * s)) {
-                if (update) {
-                    ink = Dark ? Color.FromArgb(187,222,255) : Color.FromArgb(18,97,201);
-                    using (var fill = new SolidBrush(Dark ? Color.FromArgb(44,73,110) : Color.FromArgb(236,245,255))) g.FillPath(fill,edge);
+            if(Selector) {
+                var accent=IsTitle && !hover?palette.Ink:textInk;
+                using(var f=new Font(Font.FontFamily,(IsTitle?15:12)*s,IsTitle?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
+                    TextRenderer.DrawText(g,Text,f,new Rectangle(0,0,Width-(int)(11*s),Height),accent,flags|TextFormatFlags.HorizontalCenter);
+                float x=Width-(IsTitle?7:10)*s,y=Height/2f;
+                using(var pen=new Pen(accent,1.45f*s)) {
+                    pen.LineJoin=LineJoin.Round;
+                    g.DrawLines(pen,new[]{new PointF(x-3*s,y-s),new PointF(x,y+2*s),new PointF(x+3*s,y-s)});
                 }
-                g.DrawPath(pen,edge);
+            } else {
+                TextRenderer.DrawText(g,Text,Font,ClientRectangle,textInk,flags|TextFormatFlags.HorizontalCenter);
             }
-            TextRenderer.DrawText(g, Text, Font, ClientRectangle, ink, flags | TextFormatFlags.HorizontalCenter);
             return;
         }
         float h = 15 * s, w = 30 * s;
         var track = new RectangleF(Width - pad - w, (Height - h) / 2, w, h);
         using (var path = QuotaCard.Rounded(track, h / 2))
         using (var fill = new SolidBrush(SwitchOn
-            ? (Dark ? Color.FromArgb(58,144,255) : Color.FromArgb(9,105,218))
+            ? palette.Action
             : (Dark ? Color.FromArgb(114,129,148) : Color.FromArgb(174,189,209))))
         using (var thumb = new SolidBrush(Color.White)) {
             g.FillPath(fill, path);
@@ -265,7 +271,7 @@ internal sealed class PointerButton : Button {
         }
         var label = new Rectangle(pad, 0, (int)track.Left - 2 * pad, Height);
         TextRenderer.DrawText(g, SwitchLabel, Font, label, ink, flags | TextFormatFlags.EndEllipsis);
-        using (var pen = new Pen(line)) g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
+        using (var pen = new Pen(palette.Line)) g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
     }
     protected override void WndProc(ref Message m) {
         if (m.Msg == 0x21) { m.Result = new IntPtr(3); return; } // MA_NOACTIVATE
@@ -308,6 +314,7 @@ internal sealed class CardHelpButton : Form {
         Button.AccessibleName = label == "?" ? "agy 使用说明" : label;
         Button.Dock = DockStyle.Fill;
         Button.TabStop = false;
+        Button.Cursor = Cursors.Hand;
         Button.FlatStyle = FlatStyle.Flat;
         Button.FlatAppearance.BorderSize = 0;
         Button.Click += delegate { toggle(); };
@@ -359,9 +366,10 @@ internal sealed partial class QuotaCard : Form {
     private const int ValueWidth = 45, ResetWidth = 77, CompactNameWidth = 55, SetupHeight = 28;
     // No project means there is no safe switch target. Show a two-line explanation instead.
     private static int BodyOffset(bool available) { return available ? SetupHeight : -6; }
-    private Color Surface { get { return SystemInformation.HighContrast ? SystemColors.Window : dark ? Color.FromArgb(40,51,68) : Color.White; } }
-    private Color Ink { get { return SystemInformation.HighContrast ? SystemColors.WindowText : dark ? Color.FromArgb(244,249,255) : Color.FromArgb(52,68,92); } }
-    private Color Muted { get { return SystemInformation.HighContrast ? Ink : dark ? Color.FromArgb(193,211,233) : Color.FromArgb(88,106,130); } }
+    private RelayPalette Palette {get{return new RelayPalette(dark);}}
+    private Color Surface {get{return Palette.Surface;}}
+    private Color Ink {get{return Palette.Ink;}}
+    private Color Muted {get{return Palette.Muted;}}
     private static readonly Color ClearKey = Color.Magenta;
     private static readonly Group[] Waiting = new[] {
         new Group { name = "agy", rows = new[] { new Bucket { label = "正在读取…" } } },
@@ -1014,10 +1022,10 @@ internal sealed partial class QuotaCard : Form {
         float w = ClientSize.Width / scale, h = ClientSize.Height / scale;
         var ink = Ink;
         var muted = Muted;
-        var ruleColor = dark ? Color.FromArgb(70,85,105) : Color.FromArgb(233,239,247);
+        var ruleColor = Palette.Line;
         using (var bg = new SolidBrush(Surface))
-        using (var border = new Pen(dark ? Color.FromArgb(90,108,134) : Color.FromArgb(191,212,237)))
-        using (var outline = Rounded(new RectangleF(1, 1, w - 2, h - 2), 11)) {
+        using (var border = new Pen(Palette.Edge))
+        using (var outline = Rounded(new RectangleF(1, 1, w - 2, h - 2), 12)) {
             g.FillPath(bg, outline);
             g.DrawPath(border, outline);
         }
@@ -1050,7 +1058,7 @@ internal sealed partial class QuotaCard : Form {
                 (dark ? Color.FromArgb(47,70,101) : Color.FromArgb(239,246,255)) :
                 (dark ? Color.FromArgb(34,75,80) : Color.FromArgb(234,249,246));
             var accent = SystemInformation.HighContrast ? Ink : agy ?
-                (dark ? Color.FromArgb(142,199,255) : Color.FromArgb(18,97,201)) :
+                Palette.Blue :
                 (dark ? Color.FromArgb(121,233,220) : Color.FromArgb(0,117,114));
             using (var tint = new SolidBrush(band))
             using (var stripe = new SolidBrush(accent)) {

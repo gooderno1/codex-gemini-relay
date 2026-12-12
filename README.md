@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.6.2`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.6.3`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -24,9 +24,9 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前账户安装 Codex Gemini Relay 0.6.2。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
+> 帮我在当前账户安装 Codex Gemini Relay 0.6.3。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.6.2 版本说明](docs/RELEASE-0.6.2.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.6.3 版本说明](docs/RELEASE-0.6.3.md)
 
 ### 在 macOS 终端或 Windows PowerShell 安装
 
@@ -56,7 +56,7 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 **从 0.4.4 更新时卡在「Use Node.js 24+ with node:sqlite」**，先点「重新检查」，再点「安装 0.5.2」或更高版本。即使上次已下载源码，也可在原目录继续。若仍提示 Node 版本过低或 SQLite 不可用，请安装带内置 SQLite 的 Node.js 24 LTS，双击原安装目录里的 `Update.cmd` 重试，无需卸载插件。
 
-**Windows 用户可点击额度卡右上角的「更新」**。从 0.6.0 起也可右键系统托盘图标，选择「检查更新」。窗口会显示已安装版本和最新正式版。有新版时点击「安装」及对应版本号，完成后可看到安装结果和 Hook 状态。在 Codex 选择 **文件 → 新建窗口** 加载新版。也可双击原安装目录的 `Update.cmd`，或请 Codex 代为更新。
+**Windows 用户可点击额度卡右上角的「更新」**。从 0.6.0 起也可右键系统托盘图标，选择「检查更新」。窗口顶部显示检查结果，下面并排展示当前版本和最新正式版。有新版时点带版本号的「安装」按钮。安装完成后可看到结果和三项 Hooks 状态。长说明可滚动，右键选择「复制说明」。在 Codex 选择 **文件 → 新建窗口** 加载新版。也可双击原安装目录的 `Update.cmd`，或请 Codex 代为更新。
 
 在安装目录运行 `node scripts/update.mjs --check` 检查版本和安装目录的 Hooks，不安装更新。运行 `node scripts/update.mjs` 执行更新。更新器从该仓库的 `origin` 选择最高的 `vX.Y.Z` 标签，沿用已登记的插件和聊天设置。网络中断后可重复运行。
 

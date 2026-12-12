@@ -58,7 +58,7 @@ internal static class LoginEntry {
     private static string Old {get{return Path.Combine(Folder,"Codex 订阅额度.lnk");}}
     private static string Args {
         get {return "--login \""+Environment.GetEnvironmentVariable("CODEX_AGY_CARD_NODE")+"\" \""+
-            Environment.GetEnvironmentVariable("CODEX_AGY_CARD_CODEX")+"\" "+(Environment.GetEnvironmentVariable("CODEX_AGY_RELEASE")??"0.6.2");}
+            Environment.GetEnvironmentVariable("CODEX_AGY_CARD_CODEX")+"\" "+(Environment.GetEnvironmentVariable("CODEX_AGY_RELEASE")??"0.6.3");}
     }
     private static bool Owned(string file, bool old, bool exact) {
         if (!File.Exists(file)) return false;
@@ -110,7 +110,7 @@ internal static class LoginEntry {
 
 // These are native radio buttons, checkboxes and dialog buttons. Their
 // keyboard groups and accessibility roles stay intact when owner-drawn.
-internal sealed class WindowSettings : Form {
+internal sealed class WindowSettings : RelayDialog {
     internal readonly CardOptions Options;
     internal bool ResetRequested;
     internal Action Submit;
@@ -120,38 +120,7 @@ internal sealed class WindowSettings : Form {
     private readonly Label note;
     private readonly ToolTip hints=new ToolTip();
     private readonly Panel display, lifetime;
-    private readonly Command save, cancel, close;
-    private float scale;
-    private readonly bool dark=QuotaCard.DarkTheme();
-    private bool high {get{return SystemInformation.HighContrast;}}
-    private Color ink {get{return high?SystemColors.WindowText:dark?Color.FromArgb(238,243,252):Color.FromArgb(21,34,53);}}
-    private Color muted {get{return high?ink:dark?Color.FromArgb(181,197,216):Color.FromArgb(91,108,130);}}
-    private Color blue {get{return high?SystemColors.Highlight:dark?Color.FromArgb(127,187,255):Color.FromArgb(10,98,213);}}
-    private Color action {get{return high?SystemColors.Highlight:Color.FromArgb(10,98,213);}}
-    private Color line {get{return high?ink:dark?Color.FromArgb(73,91,115):Color.FromArgb(216,225,236);}}
-    private Color track {get{return high?BackColor:dark?Color.FromArgb(28,39,56):Color.FromArgb(232,237,244);}}
-    private Color quiet {get{return high?SystemColors.GrayText:dark?Color.FromArgb(140,156,179):Color.FromArgb(125,140,161);}}
-    private Color paper {get{return high?BackColor:dark?Color.FromArgb(47,63,83):Color.White;}}
-    private int Px(float value) {return (int)Math.Round(value*scale);}
-    private void Place(Control c,int x,int y,int w,int h) {c.SetBounds(Px(x),Px(y),Px(x+w)-Px(x),Px(y+h)-Px(y));}
-    private static void Box(Graphics g,Color fill,Color edge,float x,float y,float w,float h,float radius,float stroke=1) {
-        using(var p=QuotaCard.Rounded(new RectangleF(x,y,w,h),radius)) {
-            if(fill!=Color.Empty) using(var b=new SolidBrush(fill)) g.FillPath(b,p);
-            if(edge!=Color.Empty) using(var pen=new Pen(edge,stroke)) g.DrawPath(pen,p);
-        }
-    }
-    private void Write(Graphics g,string text,float x,float y,float w,float h,float size,Color color,bool bold=false,bool center=false) {
-        using(var font=new Font("Microsoft YaHei UI",size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
-        using(var brush=new SolidBrush(color))
-        using(var format=new StringFormat {Alignment=center?StringAlignment.Center:StringAlignment.Near,
-            LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
-            g.DrawString(text,font,brush,new RectangleF(x,y,w,h),format);
-    }
-    private void Prepare(Graphics g) {
-        g.ScaleTransform(scale,scale);
-        g.SmoothingMode=SmoothingMode.AntiAlias;
-        g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-    }
+    private readonly Command save, cancel;
     private void Preview(Graphics g,float mid,bool separate,bool selected) {
         float x=mid-(separate?72:63);
         Color edge=high?ink:dark?muted:Color.FromArgb(161,177,198);
@@ -202,7 +171,8 @@ internal sealed class WindowSettings : Form {
             }
         }
     }
-    private void DrawAction(ButtonBase control,Graphics g) {
+    protected override void DrawAction(ButtonBase control,Graphics g) {
+        if(control is Command && control!=reset) {base.DrawAction(control,g);return;}
         g.Clear(control.BackColor);
         Prepare(g);
         float w=control.Width/scale,h=control.Height/scale;
@@ -235,21 +205,8 @@ internal sealed class WindowSettings : Form {
             Color fg=control.Enabled?(high?ink:blue):quiet;
             DrawSymbol(g,control,fg,h/2);
             Write(g,control.Text,21,0,w-21,h,12,fg,false,true);
-        } else if(control==close) {
-            if(hover) Box(g,track,Color.Empty,1,1,w-2,h-2,6);
-            using(var pen=new Pen(muted,1.6f)) {
-                g.DrawLine(pen,w/2-4,h/2-4,w/2+4,h/2+4);
-                g.DrawLine(pen,w/2-4,h/2+4,w/2+4,h/2-4);
-            }
-        } else {
-            bool primary=control==save;
-            Box(g,primary?action:paper,primary?action:hover?blue:quiet,1,1,w-2,h-2,7);
-            Write(g,control.Text,0,0,w,h,14,primary?SystemColors.HighlightText:ink,primary,true);
         }
-        if(control.Focused && ShowFocusCues) {
-            g.ResetTransform();
-            ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(control.ClientRectangle,-4,-4),ink,control.BackColor);
-        }
+        DrawFocus(control,g);
     }
     private sealed class Choice:RadioButton {
         public Choice() {FlatStyle=FlatStyle.Flat;DoubleBuffered=true;}
@@ -258,17 +215,6 @@ internal sealed class WindowSettings : Form {
     private sealed class Toggle:CheckBox {
         public Toggle() {FlatStyle=FlatStyle.Flat;DoubleBuffered=true;}
         protected override void OnPaint(PaintEventArgs e) {((WindowSettings)FindForm()).DrawAction(this,e.Graphics);}
-    }
-    private sealed class Command:Button {
-        public Command() {FlatStyle=FlatStyle.Flat;DoubleBuffered=true;}
-        protected override void OnPaint(PaintEventArgs e) {((WindowSettings)FindForm()).DrawAction(this,e.Graphics);}
-    }
-    private T Add<T>(Control group,string text) where T:ButtonBase,new() {
-        var c=new T {Text=text,AccessibleName=text,Cursor=Cursors.Hand,BackColor=group.BackColor};
-        c.MouseEnter+=delegate {c.Invalidate();};
-        c.MouseLeave+=delegate {c.Invalidate();};
-        group.Controls.Add(c);
-        return c;
     }
     private Panel Group(string name) {
         var panel=new Panel {AccessibleName=name,TabStop=false};
@@ -282,17 +228,11 @@ internal sealed class WindowSettings : Form {
         Invalidate(true);
     }
     internal void ShowError(string error) {
-        note.ForeColor=high?ink:dark?Color.LightSalmon:Color.Firebrick;
+        note.ForeColor=palette.Error;
         note.Text=error;
         hints.SetToolTip(note,error);
     }
-    private void SizeFor(int dpi) {
-        var area=Screen.FromHandle(Handle).WorkingArea;
-        scale=Math.Min(dpi/96f,Math.Min((area.Width-12)/444f,(area.Height-12)/488f));
-        scale=Math.Max(.65f,scale);
-        SuspendLayout();
-        ClientSize=new Size(Px(444),Px(488));
-        Place(close,394,12,32,32);
+    protected override void LayoutBody() {
         Place(display,18,86,408,128);
         Place(docked,0,0,199,128);
         Place(window,208,0,200,128);
@@ -308,23 +248,10 @@ internal sealed class WindowSettings : Form {
         Place(remember,18,392,408,37);
         Place(cancel,254,445,80,32);
         Place(save,344,445,82,32);
-        using(var outline=QuotaCard.Rounded(new RectangleF(0,0,Width,Height),Px(12))) Region=new Region(outline);
-        ResumeLayout(true);
-        Invalidate(true);
-    }
-    protected override CreateParams CreateParams {
-        get {var cp=base.CreateParams;cp.ClassStyle|=0x20000;return cp;} // CS_DROPSHADOW
-    }
-    protected override void WndProc(ref Message m) {
-        base.WndProc(ref m);
-        if(m.Msg==0x84 && m.Result==(IntPtr)1 && PointToClient(Cursor.Position).Y<Px(52)) m.Result=(IntPtr)2;
-        if(m.Msg==0x02E0 && note!=null) SizeFor((int)(m.WParam.ToInt64()&65535));
     }
     protected override void OnPaint(PaintEventArgs e) {
+        base.OnPaint(e);
         var g=e.Graphics;
-        Prepare(g);
-        Box(g,BackColor,high?ink:quiet,.5f,.5f,443,487,12);
-        Write(g,Text,16,10,355,35,20,ink,true);
         Write(g,"显示方式",17,51,300,30,15,ink,true);
         Write(g,"运行方式",17,224,300,30,15,ink,true);
         Box(g,track,high?line:Color.Empty,18,258,408,37,8);
@@ -332,19 +259,10 @@ internal sealed class WindowSettings : Form {
         if(!window.Checked) Write(g,"切换为独立窗口后可用",143,324,170,29,11,muted);
         using(var pen=new Pen(line,1)) {
             g.DrawLine(pen,18,391,426,391);
-            g.DrawLine(pen,1,434,443,434);
         }
     }
-    internal WindowSettings(CardOptions original) {
+    internal WindowSettings(CardOptions original) : base("窗口设置",488,QuotaCard.DarkTheme()) {
         Options=original.Copy();
-        Text="窗口设置";
-        AutoScaleMode=AutoScaleMode.None;
-        FormBorderStyle=FormBorderStyle.None;
-        StartPosition=FormStartPosition.CenterScreen;
-        ShowIcon=false; MaximizeBox=MinimizeBox=false;
-        BackColor=high?SystemColors.Window:dark?Color.FromArgb(38,49,66):Color.White;
-        ForeColor=ink;
-        DoubleBuffered=true;
         display=Group("显示方式");
         docked=Add<Choice>(display,"吸附在 Codex 内");
         window=Add<Choice>(display,"独立窗口");
@@ -374,8 +292,7 @@ internal sealed class WindowSettings : Form {
             if(Submit!=null) Submit();
             else DialogResult=DialogResult.OK;
         };
-        close=Add<Command>(this,"关闭");
-        close.Click+=delegate {Close();};
+        save.Primary=true;
         CancelButton=cancel;AcceptButton=save;
         (Options.detached?window:docked).Checked=true;
         (Options.resident?resident:follow).Checked=true;
@@ -384,7 +301,7 @@ internal sealed class WindowSettings : Form {
         window.CheckedChanged+=delegate {RefreshOptions();};
         resident.CheckedChanged+=delegate {RefreshOptions();};
         RefreshOptions();
-        SizeFor((int)Desktop.GetDpiForWindow(Handle));
+        InitializeDialog();
         Shown+=delegate { (window.Checked ? window : docked).Focus(); };
     }
     protected override void Dispose(bool disposing) {

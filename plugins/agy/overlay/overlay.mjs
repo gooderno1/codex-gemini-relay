@@ -17,7 +17,7 @@ import { compareVersions, version } from "../lib/version.mjs";
 
 const entry = fileURLToPath(import.meta.url);
 const directory = path.dirname(entry);
-const sources = ["QuotaCard.cs", "SourcesPanel.cs", "ChatSurface.cs", "PluginUpdateForm.cs", "HeaderReader.cs", "TrayHost.cs", "DetachedCard.cs", "WindowSettings.cs"].map(name => path.join(directory, name));
+const sources = ["QuotaCard.cs", "SourcesPanel.cs", "ChatSurface.cs", "PluginUpdateForm.cs", "HeaderReader.cs", "TrayHost.cs", "DetachedCard.cs", "WindowSettings.cs", "RelayDialog.cs"].map(name => path.join(directory, name));
 const cache = path.join(process.env.LOCALAPPDATA || homedir(), "codex-agy", "overlay");
 const pipeKey = createHash("sha256").update(homedir().toLowerCase()).digest("hex").slice(0, 20);
 const pipe = "\\\\.\\pipe\\codex-agy-quota-" + pipeKey;

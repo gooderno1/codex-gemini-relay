@@ -48,6 +48,15 @@ The context fixture defaults to the GnuTLS diagram distributed with Git for Wind
 
 Use an interactive Windows session. Run `.\scripts\verify-tray.ps1` from the checkout and leave the mouse idle until the fixture closes. It compiles an isolated native executable, redirects its profile and Startup folder, and checks the HWND before each real pointer action. Its independent window uses synthetic quotas and switch handlers. It saves the runtime views W1 (ready), W2 (unrecognized), S1 (settings), T1 (menu) and `tray.json` under `local_dev_work/tray-check`. Keep these outputs local.
 
+For 0.6.3, run the window checks from PowerShell. The first command uses native control events and synthetic update results. The second uses a real pointer on the isolated update window and needs an unlocked desktop. Neither installs a release.
+
+```powershell
+.\scripts\verify-tray.ps1 -UpdateStates -ResultDir local_dev_work/update-states
+.\scripts\verify-tray.ps1 -UpdatesOnly -ResultDir local_dev_work/update-pointer
+```
+
+Compare A and W1 with U-current and U-available. Check U-dark, U-busy, U-retry, U-updated and U-failed. Verify the drag area excludes the close button, an active install cannot be closed, retry retains the selected version, a long failure scrolls, and the compact layout returns after recovery. Inspect `updates.json` for the input mode, layout checks at five scales and the two hook scopes. Run the regular tray and panel checks separately.
+
 For 0.6.2, the first run starts the isolated tray before any other fixture window. The test clicks the child process's gear with a real pointer, verifies the native settings handle is visible and in the foreground, and checks that the center of the dialog accepts input. It then covers, minimizes, moves and hides that same form. Restoring it must keep unsaved choices without pinning the window. A simulated interrupted docking probe checks that a queued settings request survives. When testing the installed card, click the gear and verify the settings window is on the same display. Cancel without saving.
 
 For 0.6.1, also inspect A (settings with follow mode), S2 (docked controls), M1 (display menu), W3 and W4 (draft with and without verified project hooks), and the docked crops at three widths. The tray fixture operates an isolated child executable and checks that its gear reaches the same settings form as the tray. The foreground selector cases use synthetic Windows controls. In a disposable desktop session, select a local project on a new page and compare the hook result with the project before sending the first message. Then check that the two switches appear only for the confirmed chat. Verify both window modes and a second window with a different project.

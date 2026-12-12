@@ -10,7 +10,7 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using UIA=System.Windows.Automation;
 // Drive only this test's own forms, using an isolated Startup and home directory.
-internal static class TrayFixture {
+internal static partial class TrayFixture {
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int k);
     const BindingFlags Private=BindingFlags.NonPublic|BindingFlags.Instance;
     static T Field<T>(object obj,string name) {return (T)obj.GetType().GetField(name,Private).GetValue(obj);}
@@ -398,7 +398,7 @@ internal static class TrayFixture {
         }
     }
     [STAThread] public static void Main(string[] args) {
-        if(args.Length!=3 || args[0]!="fixture") {QuotaCard.Main(args); return;}
+        if(args.Length!=3 || (args[0]!="fixture" && args[0]!="updates" && args[0]!="states")) {QuotaCard.Main(args); return;}
         Desktop.SetProcessDpiAwarenessContext(new IntPtr(-4));
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -414,11 +414,14 @@ internal static class TrayFixture {
         Environment.SetEnvironmentVariable("CODEX_AGY_BINARY",standIn);
         var original=Cursor.Position;
         string error=null;
-        try {ColdStart();Card();Docked();Draft();RunTray();}
+        try {
+            if(args[0]!="fixture") Updates(args[0]=="updates");
+            else {ColdStart();Card();Docked();Draft();RunTray();}
+        }
         catch(Exception e) {error=e.ToString();Environment.ExitCode=1;}
         finally {
-            Cursor.Position=original;
-            File.WriteAllText(Path.Combine(output,"tray.json"),new JavaScriptSerializer().Serialize(new{steps,error}));
+            if(args[0]!="states") Cursor.Position=original;
+            File.WriteAllText(Path.Combine(output,args[0]=="fixture"?"tray.json":"updates.json"),new JavaScriptSerializer().Serialize(new{steps,error}));
         }
     }
 }

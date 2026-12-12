@@ -1,4 +1,4 @@
-param([string]$ResultDir='local_dev_work/tray-check')
+param([string]$ResultDir='local_dev_work/tray-check',[switch]$UpdatesOnly,[switch]$UpdateStates)
 $ErrorActionPreference='Stop'
 $repo=(Get-Item -LiteralPath $PSScriptRoot).Parent.FullName
 $out=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ResultDir)
@@ -10,16 +10,18 @@ $exe=Join-Path $folder "QuotaCard-$token.exe"
 $framework=Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319'
 $overlay=Join-Path $repo 'plugins/agy/overlay'
 $sources=Get-ChildItem -LiteralPath $overlay -Filter '*.cs' | ForEach-Object { $_.FullName }
-$test=Join-Path $repo 'test/TrayFixture.cs'
+$test=@((Join-Path $repo 'test/TrayFixture.cs'),(Join-Path $repo 'test/UpdateFixture.cs'))
 & (Join-Path $framework 'csc.exe') /nologo /target:winexe /codepage:65001 /main:TrayFixture "/lib:$framework\WPF" /reference:WindowsBase.dll,UIAutomationClient.dll,UIAutomationTypes.dll /reference:System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll "/out:$exe" $sources $test
 if ($LASTEXITCODE -ne 0) {throw 'Fixture did not compile'}
 $node=$env:CODEX_AGY_CARD_NODE
 try {
     $env:CODEX_AGY_CARD_NODE=(Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
-    $argument='fixture "'+$out+'" "'+(Join-Path $overlay 'overlay.mjs')+'"'
+    $mode=if($UpdatesOnly){'updates'}elseif($UpdateStates){'states'}else{'fixture'}
+    $argument=$mode+' "'+$out+'" "'+(Join-Path $overlay 'overlay.mjs')+'"'
     $proc=Start-Process -FilePath $exe -ArgumentList $argument -WindowStyle Hidden -PassThru
     if (!$proc.WaitForExit(35000)) { $proc.Kill();throw 'Timed out waiting for tray' }
-    $record=Get-Content -Raw -LiteralPath (Join-Path $out 'tray.json') -Encoding UTF8 | ConvertFrom-Json
+    $report=if($mode -ne 'fixture'){'updates.json'}else{'tray.json'}
+    $record=Get-Content -Raw -LiteralPath (Join-Path $out $report) -Encoding UTF8 | ConvertFrom-Json
     $record.steps
     if($record.error -or $proc.ExitCode -ne 0){throw $record.error}
 } finally {
