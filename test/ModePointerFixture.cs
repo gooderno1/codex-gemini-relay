@@ -43,12 +43,13 @@ internal sealed class ModePointerFixture : Form {
         var original = Cursor.Position;
         var focus = Desktop.GetForegroundWindow();
         var controls = new List<string>();
+        string windowAction=null;
         var labels = new List<string>();
         bool helpOpened = false, helpClosed = false, bodyPassesThrough = false, updateClicked = false;
         string error = null;
         try {
             using (var host = new ModePointerFixture())
-            using (var card = new QuotaCard(false, false, controls.Add, () => updateClicked = true)) {
+            using (var card = new QuotaCard(false, false, controls.Add, () => updateClicked = true, action=>windowAction=action)) {
                 host.FormBorderStyle = FormBorderStyle.None;
                 host.StartPosition = FormStartPosition.Manual;
                 host.ShowInTaskbar = false;
@@ -96,6 +97,14 @@ internal sealed class ModePointerFixture : Form {
                 refresh();
                 if (reception.Visible || !notice.Visible) throw new InvalidOperationException("未识别聊天时应只保留提示。");
                 ClickTarget(notice, focus, () => controls.Count == 4 && controls[3] == "refreshHooks");
+                var settings=buttons.Single(f=>f.Button.AccessibleName=="窗口设置");
+                ClickTarget(settings.Button,focus,()=>windowAction=="settings");
+                var display=buttons.Single(f=>f.Button.AccessibleName.StartsWith("显示方式"));
+                var menu=(ContextMenuStrip)typeof(QuotaCard).GetField("displayMenu",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(card);
+                ClickTarget(display.Button,focus,()=>menu.Visible);
+                ((ToolStripMenuItem)menu.Items[1]).PerformClick();
+                menu.Close();
+                if(windowAction!="detach") throw new InvalidOperationException("未发出独立窗口请求。");
                 mode.label = "同名聊天，开关暂不可用";
                 mode.hookState = "ready";
                 refresh();
@@ -108,7 +117,7 @@ internal sealed class ModePointerFixture : Form {
             }
         } catch (Exception ex) { error = ex.Message; }
         finally { Cursor.Position = original; }
-        File.WriteAllText(args[0], new JavaScriptSerializer().Serialize(new { passed = error == null, labels, controls, updateClicked, helpOpened, helpClosed, bodyPassesThrough, error }));
+        File.WriteAllText(args[0], new JavaScriptSerializer().Serialize(new { passed = error == null, labels, controls, windowAction, updateClicked, helpOpened, helpClosed, bodyPassesThrough, error }));
         Environment.ExitCode = error == null ? 0 : 1;
     }
 }

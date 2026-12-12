@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using UIA=System.Windows.Automation;
 // Drive only this test's own forms, using an isolated Startup and home directory.
 internal static class TrayFixture {
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int k);
@@ -37,8 +38,8 @@ internal static class TrayFixture {
         }
     }
     [DllImport("user32.dll")] static extern void mouse_event(uint f,uint x,uint y,uint data,UIntPtr extra);
-    static void Click(Control b) {
-        var p=b.PointToScreen(new Point(b.Width/2,b.Height/2));
+    static void Click(Control b,int y=-1) {
+        var p=b.PointToScreen(new Point(b.Width/2,y<0?b.Height/2:y));
         if (Desktop.WindowFromPoint(p)!=b.Handle) throw new Exception("test button not visible: "+b.AccessibleName);
         Cursor.Position=p;
         if (Cursor.Position!=p || Desktop.WindowFromPoint(p)!=b.Handle) throw new Exception("button moved");
@@ -69,21 +70,37 @@ internal static class TrayFixture {
         Application.DoEvents();
         Check(card.Visible && card.Left>origin.X+distance/2 && !Field<bool>(card,"showHelp"),"drag title across command positions");
     }
+    static Snapshot Sample() {
+        var labels=new[]{"Gemini · 7 天","Gemini · 5 小时","Claude / GPT · 7 天","Claude / GPT · 5 小时","7 天"};
+        var rows=labels.Select((l,i)=>new Bucket{label=l,value=new[]{68,95,82,100,75}[i],reset=i==3?null:DateTimeOffset.Now.AddDays(4).ToString("o")}).ToArray();
+        return new Snapshot {@checked=DateTime.Now.ToString("o"),groups=new[]{
+            new Group{name="agy",rows=rows.Take(4).ToArray()},new Group{name="Codex",manualResetsRemaining=1,rows=rows.Skip(4).ToArray()}
+        }};
+    }
     static void Card() {
         int updates=0,changes=0;
-        using(var card=new QuotaCard(false,false,x=>changes++,()=>updates++)) {
+        string command=null;
+        using(var card=new QuotaCard(false,false,x=>changes++,()=>updates++,action=>command=action)) {
             var opts=new CardOptions {detached=true,top=true,placed=true,screen=Screen.PrimaryScreen.DeviceName,x=32,y=53};
-            var labels=new[]{"Gemini · 7 天","Gemini · 5 小时","Claude / GPT · 7 天","Claude / GPT · 5 小时","7 天"};
-            var rows=labels.Select((l,i)=>new Bucket{label=l,value=new[]{68,95,82,100,75}[i],reset=i==3?null:DateTimeOffset.Now.AddDays(4).ToString("o")}).ToArray();
-            Set(card,"data",new Snapshot {@checked=DateTime.Now.ToString("o"),groups=new[]{
-                new Group{name="agy",rows=rows.Take(4).ToArray()},new Group{name="Codex",manualResetsRemaining=1,rows=rows.Skip(4).ToArray()}
-            }});
+            Set(card,"data",Sample());
             Invoke(card,"Configure",new Snapshot{settings=opts,open=true});
             Desktop.ShowWindow(card.Handle,4);
             Application.DoEvents();
-            Set(card,"cardMode",new CardMode{available=false,label="未识别当前聊天"});
+            Set(card,"cardMode",new CardMode{available=false,label="请确认已打开目标聊天"});
             Invoke(card,"TickDetached");
             Capture(card,"W2");
+            Set(card,"cardMode",new CardMode{newChat=true});
+            Invoke(card,"TickDetached");
+            Capture(card,"W3");
+            Check(!Field<CardHelpButton>(card,"modeButton").Visible &&
+                Field<CardHelpButton>(card,"hookButton").Button.StatusAction=="","draft without a project needs no retry");
+            Set(card,"cardMode",new CardMode{newChat=true,hookState="ready",label="新聊天 · 发送首条消息后显示开关"});
+            Invoke(card,"TickDetached");
+            Capture(card,"W4");
+            Check(!Field<CardHelpButton>(card,"fullExecutionButton").Visible &&
+                Field<CardHelpButton>(card,"hookButton").Button.StatusAction=="3/3","project hooks without switches");
+            Click(Field<CardHelpButton>(card,"settingsButton").Button);
+            Check(command=="settings","real pointer to settings before chat confirmation");
             Set(card,"cardMode",new CardMode{available=true,hookState="ready",token="fixture"});
             Invoke(card,"TickDetached");
             Capture(card,"W1");
@@ -94,7 +111,13 @@ internal static class TrayFixture {
             if(hit!=card.Handle) throw new Exception("detached body missed "+body+" bounds "+card.Bounds+" actual "+hit+" expected "+card.Handle+" visible "+Desktop.IsWindowVisible(card.Handle)+" active "+Desktop.GetForegroundWindow()+" top "+Desktop.IsTopmost(card.Handle)+" wanted="+card.TopMost+" style="+GetWindowLong(card.Handle,-20).ToString("x")+" hitEx="+GetWindowLong(hit,-20).ToString("x"));
             Check(true,"detached body receives input");
             var controls=card.OwnedForms.OfType<CardHelpButton>().Select(f=>f.Button).ToArray();
-            Check(controls.Count(b=>b.Visible)==6,"six independent targets");
+            Check(controls.Count(b=>b.Visible)==8,"eight independent targets");
+            Click(Field<CardHelpButton>(card,"displayButton").Button);
+            var menu=Field<ContextMenuStrip>(card,"displayMenu");
+            Check(menu.Visible && ((ToolStripMenuItem)menu.Items[1]).Checked,"current display checked");
+            Capture(menu,"M1");
+            Click(menu,menu.Items[0].Bounds.Top+menu.Items[0].Height/2);
+            Check(!menu.Visible && command=="dock","real pointer selects docked display");
             DragTitle(card);
             Check(updates==0 && changes==0,"drag does not fire commands");
             Click(controls.Single(b=>b.AccessibleName=="更新"));
@@ -129,13 +152,81 @@ internal static class TrayFixture {
                 card.Size=new Size((int)Math.Round(width*factor),(int)Math.Round(307*factor));
                 Invoke(card,"LayoutButtons",card.Bounds);
                 var areas=card.OwnedForms.OfType<CardHelpButton>().Where(f=>f.Visible).Select(f=>f.Bounds).ToArray();
-                fits &= areas.Length==6 && areas.All(a=>card.Bounds.Contains(a) && areas.Count(b=>a.IntersectsWith(b))==1);
+                fits &= areas.Length==8 && areas.All(a=>card.Bounds.Contains(a) && areas.Count(b=>a.IntersectsWith(b))==1);
                 if(!fits) throw new Exception(card.Bounds+" scale "+factor+" hits "+String.Join(" ",areas));
             }
             Check(fits,"detached controls fit at two widths and five scale factors");
             card.Close();
             Check(!card.Visible && !card.IsDisposed,"window close command hides card");
         }
+    }
+    static void Docked() {
+        using(var host=new Form {ShowInTaskbar=false,StartPosition=FormStartPosition.Manual,
+            Bounds=new Rectangle(-12000,-12000,600,500)})
+        using(var card=new QuotaCard(false)) {
+            host.Show();Desktop.ShowWindow(host.Handle,4);
+            foreach(int width in new[]{188,260,302}) {
+                var box=new Rectangle(-12000,-12000,(int)Math.Round(width*1.25),width==188?240:341);
+                Set(card,"scale",1.25f);Set(card,"compact",width==188);
+                Invoke(card,"Follow",host.Handle,box);
+                Set(card,"data",Sample());
+                Set(card,"cardMode",new CardMode {newChat=true,hookState="ready",label="新聊天 · 发送首条消息后显示开关"});
+                Invoke(card,"Follow",host.Handle,box);
+                Capture(card,"dock-"+width);
+                if(width==302) {
+                    Set(card,"dark",true);
+                    Invoke(card,"Follow",host.Handle,box);Capture(card,"dock-dark");
+                }
+                Check(Field<CardHelpButton>(card,"displayButton").Button.IsTitle==(width==188) &&
+                    Field<CardHelpButton>(card,"settingsButton").Visible, "display and settings targets on docked "+width);
+            }
+        }
+    }
+    private static HeaderReader.Header ReadHeader(Form form) {
+        using(var reader=new HeaderReader(delegate{}))
+        using(var signal=new ManualResetEvent(false)) {
+            HeaderReader.Header header=null;
+            reader.Request(form.Handle,true,value=>{header=value;signal.Set();});
+            Wait(()=>signal.WaitOne(0),"foreground header read");
+            return header;
+        }
+    }
+    private static void Draft() {
+        using(var host=new Form {ShowInTaskbar=false,Width=460,Height=175})
+        using(var select=new Button {Text="切换项目：Example",Width=240,Height=35}) {
+            host.Controls.Add(select);
+            host.Show();Desktop.ShowWindow(host.Handle,4);Application.DoEvents();
+            var h=ReadHeader(host);
+            Check(h!=null && h.newChat && h.project=="Example" && h.title=="","visible picker identifies project without a toolbar");
+            select.Text="Choose project"; Application.DoEvents();
+            h=ReadHeader(host);
+            Check(h!=null && h.newChat && h.project=="","explicit empty picker is a new chat");
+            select.Visible=false;Application.DoEvents();
+            h=ReadHeader(host);
+            Check(h!=null && !h.newChat && h.project=="","empty header alone is not a new chat");
+            select.Text="Change project: Example";select.Visible=true;
+            host.Controls.Add(new Button {Text="切换项目：Other",Top=52,Width=240,Height=36});
+            Application.DoEvents();
+            h=ReadHeader(host);
+            Check(h!=null && !h.newChat && h.project=="","conflicting pickers fail closed");
+        }
+    }
+    private static bool OpenChildSettings(Process child) {
+        // Exercise the real child -> Node -> tray connection, scoped to
+        // this isolated copy of the fixture executable.
+        if(child==null || child.HasExited || child.MainModule.FileName!=Application.ExecutablePath)
+            throw new Exception("Expected this fixture's quota worker");
+        var owned=new UIA.PropertyCondition(UIA.AutomationElement.ProcessIdProperty,child.Id);
+        var settings=new UIA.AndCondition(owned,
+            new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.Button),
+            new UIA.PropertyCondition(UIA.AutomationElement.NameProperty,"窗口设置"));
+        foreach(UIA.AutomationElement form in UIA.AutomationElement.RootElement.FindAll(UIA.TreeScope.Children,owned)) {
+            var el=form.FindFirst(UIA.TreeScope.Descendants,settings);
+            if(el==null || el.Current.IsOffscreen) continue;
+            ((UIA.InvokePattern)el.GetCurrentPattern(UIA.InvokePattern.Pattern)).Invoke();
+            return true;
+        }
+        return false;
     }
     static void RunTray() {
         DateTime since=DateTime.MinValue;
@@ -149,9 +240,11 @@ internal static class TrayFixture {
             dialog.StartPosition=FormStartPosition.Manual;dialog.Location=new Point(-10000,-10000);
             dialog.Show();Application.DoEvents();Capture(dialog,"S1");
             Field<RadioButton>(dialog,"docked").Checked=true;
+            Capture(dialog,"S2");
             Check(!Field<CheckBox>(dialog,"pinned").Enabled,"docked settings disabled");
             Field<RadioButton>(dialog,"window").Checked=true;
             Field<RadioButton>(dialog,"follow").Checked=true;
+            Capture(dialog,"A");
             ((Button)dialog.AcceptButton).PerformClick();
             Check(!dialog.Options.resident && dialog.Options.detached && opts.resident,"independent settings saved");
         }
@@ -186,7 +279,18 @@ internal static class TrayFixture {
                 items[1].PerformClick();
                 Wait(()=>CardOptions.Read().detached,"switch from tray");
                 Check(!LoginEntry.Enabled(),"one-off session never adds sign-in on display change");
+                bool sent=false;
+                Wait(()=>sent || (sent=OpenChildSettings(Field<Process>(tray,"card"))),"invoke the child card settings button");
+                Wait(()=>Field<WindowSettings>(tray,"settings")!=null,"card request passed through the worker to the tray");
+                var dlg=Field<WindowSettings>(tray,"settings");
+                items[2].PerformClick();
+                Check(dlg.Visible && dlg==Field<WindowSettings>(tray,"settings"),"one settings form for tray and card");
+                Field<RadioButton>(dlg,"follow").Checked=true;
+                Field<CheckBox>(dlg,"pinned").Checked=true;
+                ((Button)dlg.AcceptButton).PerformClick();
+                Check(CardOptions.Read().top && !CardOptions.Read().resident && Field<WindowSettings>(tray,"settings")==null,"save from shared form");
                 var selection=CardOptions.Read();
+                selection.resident=true;
                 Invoke(tray,"Save",selection,false,true);
                 Check(LoginEntry.Enabled(),"settings can persist a one-off session");
                 selection=selection.Copy();selection.resident=false;
@@ -228,7 +332,7 @@ internal static class TrayFixture {
         Environment.SetEnvironmentVariable("CODEX_AGY_BINARY",standIn);
         var original=Cursor.Position;
         string error=null;
-        try {Card();RunTray();}
+        try {Card();Docked();Draft();RunTray();}
         catch(Exception e) {error=e.ToString();Environment.ExitCode=1;}
         finally {
             Cursor.Position=original;

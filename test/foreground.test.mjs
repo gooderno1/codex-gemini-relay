@@ -79,6 +79,59 @@ test("foreground registration and title changes are observed without trusting st
   assert.ok(!(await inspect({...changed,documentRoute:changed.documentRoute+"?hostId=remote"})).token);
 });
 
+test("a project picker verifies the primary root before a title, without granting any chat operation",async t=>{
+  const {home}=catalog(t);
+  const db=new DatabaseSync(path.join(home,"state_5.sqlite"));
+  db.exec("CREATE TABLE projects (id,name); CREATE TABLE project_roots (project_id,position,path)");
+  const add=db.prepare("INSERT INTO project_roots VALUES(?,?,?)");
+  db.prepare("INSERT INTO projects VALUES(1,?)").run("Example");
+  add.run(1,1,tmpdir());
+  add.run(1,0,home);
+  const calls=[];
+  const inspect=cardModes({home,checkHooks:async(root,_,refresh)=>{
+    calls.push({root,refresh});
+    return {status:"ready"};
+  }});
+  try {
+    const draft={newChat:true,title:"",project:"example",hwnd:2,documentRoute:"/"};
+    const first=await inspect(header());
+    assert.ok(first.token);
+    const before=await inspect(draft,first.token,"fullExecution");
+    assert.ok(before.newChat && !before.available && !before.token && !before.fullExecution);
+    assert.equal(before.hookState,"ready");
+    assert.equal(calls[0].root,calls[1].root);
+    await inspect({...draft,documentRoute:"/local/client-new-thread:"+ids[1]},null,"refreshHooks");
+    assert.equal(calls[2].refresh,true);
+    const empty=await inspect({...draft,project:""});
+    assert.ok(empty.newChat && !empty.hookState);
+    for (const invalid of [{newChat:false},{documentRoute:"/?hostId=remote"},{documentRoute:"/local/"+ids[0]},
+        {documentRoute:"/settings"},{project:"Missing"}]) {
+      const result=await inspect({...draft,...invalid});
+      assert.ok(!result.available && !result.token && !result.hookState);
+    }
+    db.exec("INSERT INTO projects VALUES(2,'Example')");
+    add.run(2,0,tmpdir());
+    const collision=await inspect(draft);
+    assert.ok(collision.projectUnverified && !collision.hookState && !collision.token);
+    assert.equal(calls.length,3);
+    const after=await inspect(header(),first.token,"reception");
+    assert.ok(after.stale && !after.active && !after.fullExecution && after.token!==first.token);
+  } finally {inspect.close();db.close();}
+});
+
+test("legacy project names resolve only for a visible unique picker, never a global last selection",async t=>{
+  const {home,inspect}=catalog(t);
+  const draft={newChat:true,title:"",project:"Local"};
+  const project={name:"Local",rootPaths:[home]};
+  const save=projects=>writeFileSync(path.join(home,".codex-global-state.json"),
+    JSON.stringify({"local-projects":projects,"selected-project":{type:"local",projectId:"a"}}));
+  save({a:project});
+  assert.equal((await inspect({...draft,project:""})).hookState,undefined);
+  assert.equal((await inspect(draft)).hookState,"ready");
+  save({a:project,b:project});
+  assert.ok((await inspect(draft)).projectUnverified);
+});
+
 test("hook cache coalesces pending work by project, manual refresh wins even if the old probe resolves last",async()=>{
   let calls=0,resolve;
   const slow={request:()=>{calls++;return new Promise(r=>{resolve=r})}};

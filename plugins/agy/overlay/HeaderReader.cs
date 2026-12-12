@@ -12,7 +12,7 @@ internal sealed class HeaderReader : IDisposable {
     internal sealed class Header {
         public long hwnd, started, epoch;
         public uint pid;
-        public bool titleButton;
+        public bool titleButton, newChat;
         public string project, title, documentRoute;
     }
     private UIA.AutomationElement bar, observed;
@@ -69,6 +69,38 @@ internal sealed class HeaderReader : IDisposable {
         observed=null;
     }
     private void Drop() { bar=null; RemoveObserver(); }
+    // Only a visible composer selector in this window is evidence of a draft.
+    // A missing title alone can also mean an inaccessible or changing toolbar.
+    internal static bool TryProjectPicker(UIA.AutomationElement root, out string project) {
+        project="";
+        var cache=new UIA.CacheRequest { AutomationElementMode=UIA.AutomationElementMode.None };
+        cache.Add(UIA.AutomationElement.NameProperty);
+        cache.Add(UIA.AutomationElement.ClassNameProperty);
+        bool found=false;
+        using(cache.Activate()) {
+            var buttons=root.FindAll(UIA.TreeScope.Descendants,new UIA.AndCondition(
+                new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty,UIA.ControlType.Button),
+                new UIA.PropertyCondition(UIA.AutomationElement.IsOffscreenProperty,false)));
+            foreach(UIA.AutomationElement el in buttons) {
+                var name=el.Cached.Name??"";
+                var classes=(el.Cached.ClassName??"").Split(' ');
+                if (classes.Contains("text-conversation-title")) continue;
+                string candidate=null;
+                if (name=="选择项目" || name=="選擇專案" || name=="Choose project") candidate="";
+                foreach(var prefix in new[]{"切换项目：","切换项目:","變更專案：","Change project:"})
+                    if(name.StartsWith(prefix,StringComparison.Ordinal)) candidate=name.Substring(prefix.Length).Trim();
+                // The Codex home heading also uses a custom inline picker.
+                // Its accessible name contains just the underlined project.
+                if(candidate==null && classes.Contains("cursor-interaction") && classes.Contains("align-baseline")
+                    && classes.Contains("decoration-dotted") && classes.Contains("underline-offset-4"))
+                    candidate=name.Trim().TrimEnd('?','？');
+                if(candidate==null) continue;
+                if(found && project!=candidate) {project="";return false;}
+                found=true;project=candidate;
+            }
+        }
+        return found;
+    }
     internal Header Inspect(IntPtr host, bool force) {
         string project="",title="";
         bool titleButton=false;
@@ -91,11 +123,13 @@ internal sealed class HeaderReader : IDisposable {
                 new UIA.PropertyCondition(UIA.AutomationElement.NameProperty, "聊天工具列"))));
             }
             string documentRoute = null;
+            UIA.AutomationElement document=null;
             if (bar != null) {
                 var parent = bar;
                 while (parent != null && parent.Current.ControlType != UIA.ControlType.Document)
                     parent = UIA.TreeWalker.ControlViewWalker.GetParent(parent);
                 if (parent != null) {
+                    document=parent;
                     Uri url;
                     var value = parent.GetCurrentPropertyValue(UIA.ValuePattern.ValueProperty, true) as string;
                     if (Uri.TryCreate(value, UriKind.Absolute, out url) && url.Scheme == "app" && url.Host == "-") {
@@ -114,6 +148,8 @@ internal sealed class HeaderReader : IDisposable {
                     // no child text or project image. Ignore toolbar actions.
                     if (e.Current.ControlType == UIA.ControlType.Button) {
                         if (!(e.Current.ClassName ?? "").Split(' ').Contains("text-conversation-title")) continue;
+                        if ((e.Current.ClassName??"").Split(' ').Contains("text-secondary") &&
+                            (name.StartsWith("返回 ") || name.StartsWith("Back to "))) continue;
                         if (titleButton || String.IsNullOrWhiteSpace(name)) { title = ""; break; }
                         titleButton = true;
                         WatchTitle(e);
@@ -127,12 +163,20 @@ internal sealed class HeaderReader : IDisposable {
                     }
                 }
             }
+            bool draft=false;
+            if (String.IsNullOrEmpty(title) && !titleButton &&
+                (documentRoute==null || documentRoute.StartsWith("/local/client-new-thread:"))) {
+                string selected;
+                draft=TryProjectPicker(document??UIA.AutomationElement.FromHandle(host),out selected);
+                if (draft) project=selected;
+                else draft=documentRoute!=null;
+            }
             uint after;
             Desktop.GetWindowThreadProcessId(host,out after);
             if (after!=pid) { Drop(); return null; }
             if (String.IsNullOrEmpty(title)) Drop();
             return new Header {pid=pid,started=started,hwnd=host.ToInt64(),project=project,title=title,
-                titleButton=titleButton,documentRoute=documentRoute};
+                titleButton=titleButton,documentRoute=documentRoute,newChat=draft};
         } catch (Exception) { Drop(); return null; }
     }
     public void Dispose() {

@@ -107,9 +107,9 @@ const normalizeRoot = p => path.win32.normalize(p.replace(/^\\\\\?\\/,"")).repla
 function projectReader(home) {
   const file = path.join(home,".codex-global-state.json");
   let stamp, projects, assignments;
-  return rows => {
+  function refresh() {
     const info = statSync(file,{throwIfNoEntry:false});
-    if (!info) return;
+    if (!info) { stamp=undefined; projects={}; assignments={}; return; }
     const next = info.size+"/"+info.mtimeMs;
     if (next !== stamp) {
       const state = JSON.parse(readFileSync(file,"utf8"));
@@ -117,6 +117,9 @@ function projectReader(home) {
       assignments = state["thread-project-assignments"] ?? {};
       stamp = next;
     }
+  }
+  function annotate(rows) {
+    refresh();
     for (const row of rows) {
       const assigned = assignments[row.id];
       const project = assigned?.projectKind === "local" && projects[assigned.projectId];
@@ -127,7 +130,26 @@ function projectReader(home) {
         if (names.length) row.projectNames = names;
       }
     }
-  };
+  }
+  // A visible project picker can establish the project before the first
+  // prompt. It never establishes a chat, even if a draft already exists.
+  function primaryRoot(catalog, name) {
+    if (!name) return null;
+    const key=name.toLowerCase();
+    const modern=catalog?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='projects'").get();
+    if (modern) {
+      const matches=catalog.prepare(
+        "SELECT p.name, r.path FROM projects p LEFT JOIN project_roots r ON r.project_id=p.id AND r.position=0"
+      ).all().filter(p=>p.name?.toLowerCase()===key);
+      // Migrated names in global state may be stale. Never use them to
+      // disambiguate the current project's name.
+      return matches.length===1 ? matches[0].path : null;
+    }
+    refresh();
+    const matches=Object.values(projects).filter(p=>p.name?.toLowerCase()===key);
+    return matches.length===1 ? matches[0].rootPaths?.[0] : null;
+  }
+  return {annotate,primaryRoot};
 }
 
 export function selectChat(header, rows, ids) {
@@ -161,16 +183,44 @@ function hookFields(hooks) {
 export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
   home = process.env.CODEX_HOME || path.join(homedir(),".codex")} = {}) {
   const indexFile = path.join(home,"session_index.jsonl");
-  const resolveProjects = projectReader(home);
+  const {annotate,primaryRoot} = projectReader(home);
   let catalog, current, indexStamp, parentColumn;
   const names = new Map(), byTitle = new Map();
   async function inspect(header, clickedToken, control = "reception", channel) {
     const unknown = (label = "正在识别当前聊天") => { current = null; return { available:false, token:"", label }; };
+    const refresh = Boolean(clickedToken) || control === "refreshHooks";
+    function withHooks(root, mode) {
+      const finish = async () => {
+        try { return {...mode, ...hookFields(await checkHooks(root, undefined, refresh))}; }
+        catch { return {...mode, ...hookFields({status:"unknown"})}; }
+      };
+      if (!channel) return finish();
+      channel.finish = finish();
+      return {...mode, hookState:"checking"};
+    }
+    const file=path.join(home,"state_5.sqlite");
+    if (header?.newChat && !header.title) {
+      const draft={...unknown("发送首条消息后自动识别"),newChat:true};
+      if (header.documentRoute) {
+        const url=new URL(header.documentRoute,"app://-");
+        if ((url.searchParams.get("hostId") ?? "local")!=="local" ||
+            (url.pathname!=="/" && !/^\/local\/client-new-thread:[\da-f-]+$/i.test(url.pathname))) return unknown();
+      }
+      if (!header.project) return draft;
+      try {
+        if (!catalog && statSync(file,{throwIfNoEntry:false})) catalog=new DatabaseSync(file,{readOnly:true});
+        const dir=primaryRoot(catalog,header.project);
+        if (!dir || !path.isAbsolute(dir)) return {...draft,projectUnverified:true};
+        const root=await rootKey(dir.replace(/^\\\\\?\\/,""));
+        if (channel?.cancelled()) return draft;
+        return withHooks(root,{...draft,label:"新聊天 · 发送首条消息后显示开关"});
+      } catch { return {...draft,projectUnverified:true}; }
+    }
     if (!header?.title || (!header.project && header.titleButton !== true)) return unknown();
     let db;
     let failureLabel = "聊天记录未能读取";
     try {
-      catalog ??= new DatabaseSync(path.join(home,"state_5.sqlite"),{readOnly:true});
+      catalog ??= new DatabaseSync(file,{readOnly:true});
       const info = statSync(indexFile,{throwIfNoEntry:false});
       const stamp = info ? info.size+"/"+info.mtimeMs : "missing";
       if (indexStamp !== stamp) {
@@ -197,7 +247,7 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
         ? "attached_thread_parent_id" : "NULL";
       const rows = catalog.prepare("SELECT id,cwd,title,"+parentColumn+" AS parentId FROM threads WHERE "+where).all(...(direct ? [direct] : [header.title,...named]));
       for (const row of rows) row.title = names.get(row.id) ?? row.title;
-      if (header.project) resolveProjects(rows);
+      if (header.project) annotate(rows);
       const matches = rows.filter(row => matchesHeader(header,row));
       if (!matches.length) return unknown();
       let ids = [];
@@ -206,16 +256,6 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
       }
       const confirmed = selectChat(header,matches,ids);
       if (!confirmed && header.documentRoute) return unknown();
-      const refresh = Boolean(clickedToken) || control === "refreshHooks";
-      function withHooks(root, mode) {
-        const finish = async () => {
-          try { return {...mode, ...hookFields(await checkHooks(root, undefined, refresh))}; }
-          catch { return {...mode, ...hookFields({status:"unknown"})}; }
-        };
-        if (!channel) return finish();
-        channel.finish = finish();
-        return {...mode, hookState:"checking"};
-      }
       if (!confirmed && matches.length > 1) {
         const unbound = unknown("同名聊天，开关暂不可用");
         const sameProject = matches.every(m => normalizeRoot(m.cwd) === normalizeRoot(matches[0].cwd));

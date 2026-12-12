@@ -139,6 +139,7 @@ internal sealed partial class QuotaCard {
             timer.Interval=retryIndex>0 && retryIndex<4?65:150;
             IntPtr host=Desktop.ForegroundHost();
             if(modeHost!=host) { ResetIdentity(host); Invalidate(); }
+            if(host==IntPtr.Zero) cardMode.locating=false;
             if(host==IntPtr.Zero && String.IsNullOrEmpty(cardMode.label))
                 cardMode.label="打开 Codex 聊天后检查";
             if(!showHelp) ProbeMode(null);
@@ -158,13 +159,13 @@ internal sealed partial class QuotaCard {
             var target=new Rectangle(x,y,w,height);
             if (Bounds!=target) { Bounds=target;Invalidate(); }
             if(!Visible) Show();
-            if(Desktop.IsTopmost(Handle)!=options.top) Desktop.SetPinned(Handle,options.top);
             LayoutButtons(Bounds);
+            if(Desktop.IsTopmost(Handle)!=options.top) Desktop.SetPinned(Handle,options.top);
             if(saveLocation!=DateTime.MinValue && now>=saveLocation) SavePosition();
             if(TakeRefreshIfDue(now,null)) {dark=DarkTheme();Invalidate();Emit(new {kind="refresh"});}
             Report(new {kind="window",mode="visible",layout="full",detached=true,preview=preview,
                 systemTopmost=Desktop.IsTopmost(Handle),clickThrough=false,bounds=Box(Bounds),dpi=dpi,
-                nativeVisible=Desktop.IsWindowVisible(Handle),helpOpen=showHelp,modeAvailable=cardMode.available,
+                nativeVisible=Desktop.IsWindowVisible(Handle),helpOpen=showHelp,settingsVisible=settingsButton.Visible,displayVisible=displayButton.Visible,newChat=cardMode.newChat,modeAvailable=cardMode.available,
                 modeActive=cardMode.active,modeReadOnly=cardMode.readOnly,hookState=cardMode.hookState,
                 fullExecution=cardMode.fullExecution,paintedAt=paintedAt});
         } finally {arranging=false;}
@@ -176,7 +177,7 @@ internal sealed partial class QuotaCard {
     private bool DetachedMessage(ref Message m) {
         if(m.Msg==0x84) {
             var p=PointToClient(Cursor.Position);
-            if(p.X>=ToPixels(6,scale) && p.X<Width-ToPixels(showHelp?62:152,scale) &&
+            if(p.X>=ToPixels(6,scale) && p.X<Width-ToPixels(showHelp?62:193,scale) &&
                p.Y>=ToPixels(4,scale) && p.Y<ToPixels(30,scale)) {
                 m.Result=new IntPtr(2);return true; // HTCAPTION, only over the title
             }

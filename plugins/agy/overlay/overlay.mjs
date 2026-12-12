@@ -227,7 +227,7 @@ export async function serve(userSession) {
       lastPulse=Date.now();
       if (event.kind === "chat-mode" || event.kind === "cancel-read") {
         enqueue(event);
-      } else if (["dock","position","ready","hidden","error","stale"].includes(event.kind)) {
+      } else if (["dock","position","ready","hidden","error","stale","window-command"].includes(event.kind)) {
         owner(event);
       } else if (event.kind === "window") {
         const { kind, ...window } = event;

@@ -161,15 +161,14 @@ internal sealed class TrayHost : ApplicationContext {
         menu.Items.Add(new ToolStripSeparator());
         Item("检查更新",ShowUpdater);
         toggle=Item("",delegate {
-            var next=options.Copy();next.detached=!next.detached;
-            Save(next,false);
+            SwitchDisplay(!options.detached);
         });
         Item("窗口设置…",ShowSettings);
         menu.Items.Add(new ToolStripSeparator());
         Item("退出组件",delegate {Quit(true);});
         menu.Opening+=delegate {
             toggle.Text=options.detached?"恢复吸附":"切换到独立窗口";
-            toggle.Enabled=pending==null;
+            toggle.Enabled=pending==null && settings==null;
         };
         tray=new NotifyIcon {Icon=icon, Text="Codex Gemini Relay · 订阅额度", ContextMenuStrip=menu,Visible=true};
         tray.MouseClick+=delegate(object sender,MouseEventArgs e) {
@@ -189,7 +188,7 @@ internal sealed class TrayHost : ApplicationContext {
     private void Publish() {
         try {
             using(var p=Process.GetCurrentProcess()) File.WriteAllText(Presence,json.Serialize(new {
-                version=Environment.GetEnvironmentVariable("CODEX_AGY_RELEASE")??"0.6.0",
+                version=Environment.GetEnvironmentVariable("CODEX_AGY_RELEASE")??"0.6.1",
                 trayPid=p.Id,mode="tray-only",lifetime=options.resident?"windows-session":"plugin"
             }),new UTF8Encoding(false));
         } catch(IOException) {}
@@ -201,17 +200,40 @@ internal sealed class TrayHost : ApplicationContext {
         try { dispatcher.BeginInvoke((Action)delegate { if(!closing) run(); }); }
         catch (InvalidOperationException) { }
     }
+    private void SwitchDisplay(bool detached) {
+        if(pending!=null) return;
+        if(settings!=null) { settings.Activate(); return; }
+        var next=options.Copy();
+        next.detached=detached;
+        Save(next,false);
+    }
     private void ShowSettings() {
         if(settings!=null) {settings.Activate();return;}
         if(pending!=null) return;
-        using(settings=new WindowSettings(options)) {
-            settings.TopMost=options.top;
-            if(settings.ShowDialog()==DialogResult.OK) Save(settings.Options,settings.ResetRequested,true);
-        }
-        settings=null;
+        settings=new WindowSettings(options);
+        settings.TopMost=options.top;
+        settings.FormClosed+=delegate {settings=null;};
+        settings.Submit=delegate {
+            var next=options.Copy();
+            next.detached=settings.Options.detached;
+            next.resident=settings.Options.resident;
+            next.top=settings.Options.top;
+            next.remember=settings.Options.remember;
+            if(settings.ResetRequested) next.Reset();
+            settings.Hide();
+            Save(next,settings.ResetRequested,true);
+        };
+        settings.Show();
+        settings.Activate();
+    }
+    private void SaveResult(bool fromSettings,string error) {
+        if(fromSettings && settings!=null) {
+            if(error==null) settings.Close();
+            else {settings.Show();settings.Activate();settings.ShowError(error);}
+        } else if(error!=null) Warn(error);
     }
     private void Save(CardOptions next,bool reset,bool fromSettings=false) {
-        if (options.detached && !next.detached) {
+        if ((options.detached || preview) && !next.detached) {
             pending=next;
             resetPending=reset;
             saveStartup=fromSettings;
@@ -224,7 +246,7 @@ internal sealed class TrayHost : ApplicationContext {
     private bool saveStartup;
     private void FailDock() {
         pending=null;
-        Warn("暂时无法吸附，请打开 Codex 聊天后重试");
+        SaveResult(saveStartup,"暂时无法吸附，请打开 Codex 聊天后重试");
     }
     private void Apply(CardOptions next,bool reset,bool fromSettings) {
         string temp=null;
@@ -240,7 +262,8 @@ internal sealed class TrayHost : ApplicationContext {
             Publish();
             preview=false;
             if(!Send(new {settings=options,reset=reset,open=options.detached})) Launch();
-        } catch(Exception e) {Warn("未能保存窗口设置。"+e.Message);}
+            SaveResult(fromSettings,null);
+        } catch(Exception e) {SaveResult(fromSettings,"未能保存窗口设置。"+e.Message);}
         finally {if(temp!=null && File.Exists(temp)) File.Delete(temp);}
     }
     private void ShowQuota() {
@@ -300,6 +323,10 @@ internal sealed class TrayHost : ApplicationContext {
                     unhealthy=true;
                     if(card!=null && !card.HasExited) card.Kill();
                     break;
+                case "window-command":
+                    if(ev.action=="settings") ShowSettings();
+                    else if(ev.action=="detach" || ev.action=="dock") SwitchDisplay(ev.action=="detach");
+                    break;
                 case "dock":
                     if (pending==null || ev.attempt!=attempt) return;
                     var next=pending;
@@ -320,7 +347,7 @@ internal sealed class TrayHost : ApplicationContext {
         } catch(Exception e) {Warn(e.Message);}
     }
     private sealed class TrayEvent {
-        public string kind {get;set;} public string screen {get;set;}
+        public string kind {get;set;} public string action {get;set;} public string screen {get;set;}
         public bool ok {get;set;} public int attempt {get;set;}
         public int x {get;set;} public int y {get;set;} public int width {get;set;}
         public int dpi {get;set;} public int pid {get;set;}
