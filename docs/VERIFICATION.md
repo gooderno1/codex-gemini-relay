@@ -1,6 +1,6 @@
 # Verification
 
-Run the commands from the checkout in PowerShell. The automated suite uses fixtures. The live checks require installed, signed-in clients and may use subscription quota, create disposable chats and write local evidence. Use a synthetic project for these checks.
+Run the automated suite from the checkout in PowerShell or Terminal. The live checks require installed, signed-in clients and may use subscription quota, create disposable chats and write local evidence. Use a synthetic project for these checks.
 
 ## Automated suite
 
@@ -9,6 +9,12 @@ npm test
 ```
 
 The suite exercises reception and exit, project and chat isolation, execution mode selection, restrictions on scoped files, quota formatting, and reconciliation after a lost acknowledgement.
+
+## macOS
+
+The [macOS workflow](../.github/workflows/macos.yml) runs the suite on Apple Silicon and Intel. It uses a temporary home directory, a checkout with spaces in the path and a local Git remote. The installer registers the marketplace with the Codex CLI. The job loads the cached MCP server and runs both updater modes. A stand-in at the default agy path exercises discovery.
+
+For a signed-in desktop check, open a new window, review the three hooks in the target project and check their status. In a disposable chat, send `/agy` and then an ordinary message asking for a specific test word. Compare the displayed reply with the requested word. Send `/agyoff` and check that reception is off. To verify account data separately, ask for both providers’ quota windows in chat or open the URL printed by `npm run quota:panel`.
 
 ## Installed plugin and handoff
 

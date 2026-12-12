@@ -9,3 +9,5 @@
 | Quota card | Position the overlay using recognizable foreground desktop controls. | Expanding the right sidebar or an image hides the overlay. Returning to the chat restores it without moving keyboard focus. |
 
 The [verification guide](VERIFICATION.md) gives the corresponding commands. The [runtime boundaries](PHASE-1-2.md) describe what those checks establish.
+
+For macOS, run installer checks, installation, cached MCP startup and updater checks on Apple Silicon and Intel runners. Verify personal subscription reception, quota values and desktop hook approval separately in a signed-in user session.

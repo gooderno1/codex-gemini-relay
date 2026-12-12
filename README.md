@@ -50,7 +50,7 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 - 在终端确认 `node -v` 为 24 或更高，且 Codex 桌面端也能找到 Node。若终端安装成功、桌面却报找不到 `node`，完全退出 Codex，从同一终端运行 `/Applications/Codex.app/Contents/MacOS/Codex` 再查 Hooks。
 - 在聊天中用 `/agy` 开启接待，用 `/agyoff` 退出。需要看额度时，在聊天中请助手「查看 agy 和 Codex 额度」，也可以运行 `npm run quota:panel`，在浏览器打开终端打印的本机地址。按 Ctrl+C 关闭面板。
 - Mac 上默认由 Codex 在当前聊天执行文件操作，agy 验收。指定「这次请 agy 亲自做」时，受限聊天中的 agy 只能使用已有聊天资料。跟随窗口的浮动卡、卡片开关和登录自启动目前仅在 Windows 提供。
-- 更新用 `npm run update:agy`。卸载时先发送 `/agyoff`，再运行下方两个 `codex plugin remove` 和 `codex plugin marketplace remove` 命令。Mac 聊天状态保存在 `~/.local/state/codex-agy/state.sqlite`。
+- 更新用 `npm run update:agy`。卸载时先发送 `/agyoff`，然后依次运行 `codex plugin remove agy@codex-agy-local` 和 `codex plugin marketplace remove codex-agy-local`。Mac 聊天状态保存在 `~/.local/state/codex-agy/state.sqlite`。
 
 ## 更新已安装的插件
 
