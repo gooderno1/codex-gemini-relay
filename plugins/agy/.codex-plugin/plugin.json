@@ -1,6 +1,6 @@
 {
   "name": "agy",
-  "version": "0.5.5",
+  "version": "0.6.0",
   "description": "发送 /agy 后在原聊天持续接待，发送 /agyoff 后恢复 Codex。支持 Windows 右侧订阅额度卡。",
   "skills": "./skills/",
   "interface": {

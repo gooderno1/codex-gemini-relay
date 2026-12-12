@@ -86,7 +86,7 @@ let cache;
 async function dispatch(method, p, observe) {
   switch (method) {
     case "initialize":
-      void startOverlay().catch(() => {});
+      if (!/^(?:verify|test|probe|codex-cli)(?:$|[-_])/i.test(p.clientInfo?.name ?? "")) void startOverlay(false,true).catch(() => {});
       return {
         protocolVersion: [
           "2025-11-25",

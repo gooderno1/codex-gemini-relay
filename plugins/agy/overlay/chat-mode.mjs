@@ -1,4 +1,4 @@
-import { openSync, closeSync, fstatSync, readSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { watch, openSync, closeSync, fstatSync, readSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -22,7 +22,7 @@ export function updateRoutes(routes, lines, since) {
 }
 
 const logs = path.join(homedir(), "AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Local/Codex/Logs");
-function routeReader() {
+export function routeReader() {
   let processKey, positions, routes;
   return (header) => {
     const key = header.pid + "/" + header.started;
@@ -66,6 +66,34 @@ function routeReader() {
     }
     return [...routes.values()].map(r => r.id).filter(Boolean);
   };
+}
+
+// A same-title navigation may not change the accessibility name. Follow
+// local route records from the active desktop process only. File times
+// are wakeups, never proof of the selected chat.
+export function watchRoutes(changed) {
+  const read = routeReader();
+  let latest, pid, last, timer, watcher;
+  function routes(header) {
+    const result = read(header);
+    latest=header;
+    pid="-"+header.pid+"-t0-";
+    last=result.join(",");
+    return result;
+  }
+  try {
+    watcher=watch(logs,{recursive:true},(_,file)=>{
+      if(!latest || timer || !file?.includes(pid) || !file.endsWith(".log")) return;
+      timer=setTimeout(()=>{
+        timer=null;
+        const before=last;
+        try {routes(latest);} catch {last="";}
+        if (before!==last) changed();
+      },45);
+    });
+    watcher.on("error",()=>watcher.close());
+  } catch { /* No local desktop logs yet. Foreground reads still poll. */ }
+  return {routes,close(){clearTimeout(timer);watcher?.close();}};
 }
 
 function matchesHeader(header, row) {
@@ -135,8 +163,8 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
   const indexFile = path.join(home,"session_index.jsonl");
   const resolveProjects = projectReader(home);
   let catalog, current, indexStamp, parentColumn;
-  const names = new Map();
-  return async function inspect(header, clickedToken, control = "reception") {
+  const names = new Map(), byTitle = new Map();
+  async function inspect(header, clickedToken, control = "reception", channel) {
     const unknown = (label = "正在识别当前聊天") => { current = null; return { available:false, token:"", label }; };
     if (!header?.title || (!header.project && header.titleButton !== true)) return unknown();
     let db;
@@ -149,13 +177,25 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
         const records = info ? readFileSync(indexFile,"utf8").trimEnd().split("\n").filter(Boolean).map(line => JSON.parse(line)) : [];
         names.clear();
         for (const r of records) if (r.id && typeof r.thread_name === "string") names.set(r.id,r.thread_name);
+        byTitle.clear();
+        for (const [id,title] of names) {
+          if (!byTitle.has(title)) byTitle.set(title,[]);
+          byTitle.get(title).push(id);
+        }
         indexStamp = stamp;
       }
-      const named = [...names].filter(([,v])=>v===header.title).map(([id])=>id);
-      const where = named.length ? "title=? OR id IN ("+named.map(()=>"?").join(",")+")" : "title=?";
+      let direct;
+      if (header.documentRoute) {
+        const url = new URL(header.documentRoute,"app://-");
+        if (!/^\/local\/[\da-f-]{36}$/i.test(url.pathname) || (url.searchParams.get("hostId") ?? "local") !== "local")
+          return unknown();
+        direct = url.pathname.slice(7);
+      }
+      const named = byTitle.get(header.title) ?? [];
+      const where = direct ? "id=?" : named.length ? "title=? OR id IN ("+named.map(()=>"?").join(",")+")" : "title=?";
       parentColumn ??= catalog.prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name='attached_thread_parent_id'").get()
         ? "attached_thread_parent_id" : "NULL";
-      const rows = catalog.prepare("SELECT id,cwd,title,"+parentColumn+" AS parentId FROM threads WHERE "+where).all(header.title,...named);
+      const rows = catalog.prepare("SELECT id,cwd,title,"+parentColumn+" AS parentId FROM threads WHERE "+where).all(...(direct ? [direct] : [header.title,...named]));
       for (const row of rows) row.title = names.get(row.id) ?? row.title;
       if (header.project) resolveProjects(rows);
       const matches = rows.filter(row => matchesHeader(header,row));
@@ -167,13 +207,22 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
       const confirmed = selectChat(header,matches,ids);
       if (!confirmed && header.documentRoute) return unknown();
       const refresh = Boolean(clickedToken) || control === "refreshHooks";
+      function withHooks(root, mode) {
+        const finish = async () => {
+          try { return {...mode, ...hookFields(await checkHooks(root, undefined, refresh))}; }
+          catch { return {...mode, ...hookFields({status:"unknown"})}; }
+        };
+        if (!channel) return finish();
+        channel.finish = finish();
+        return {...mode, hookState:"checking"};
+      }
       if (!confirmed && matches.length > 1) {
         const unbound = unknown("同名聊天，开关暂不可用");
         const sameProject = matches.every(m => normalizeRoot(m.cwd) === normalizeRoot(matches[0].cwd));
         if (!sameProject || (!header.project && !matches.some(m => ids.includes(m.id)))) return unbound;
         // A shared project permits a read-only Hook check, never a chat toggle.
         const root = await rootKey(matches[0].cwd.replace(/^\\\\\?\\/,""));
-        return {...unbound, ...hookFields(await checkHooks(root, undefined, refresh))};
+        return withHooks(root,unbound);
       }
       // With no visible project, a title alone cannot even establish which
       // project's saved settings to display. Require a matching local route.
@@ -181,11 +230,18 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
       const row = confirmed ?? matches[0];
       failureLabel = "接待状态未能读取";
       const root = await rootKey(row.cwd.replace(/^\\\\\?\\/,""));
+      if (channel?.cancelled()) return unknown();
+      if (confirmed && clickedToken && !direct) {
+        // The desktop route may have changed while resolving the project path.
+        if (selectChat(header,matches,readRoutes(header))?.id !== confirmed.id) return unknown("聊天已切换，请重新操作");
+      }
       db = confirmed && clickedToken ? registry(true) : readModeRegistry();
       let mode = frontdeskMode(db, root, row.id);
-      const same = current && current.hwnd === header.hwnd && current.id === row.id &&
+      const same = current && current.hwnd === header.hwnd && current.id === row.id && current.epoch === header.epoch &&
+        current.pid === header.pid && current.started === header.started &&
         current.root === root && current.turn === mode.turn && current.active === mode.active && current.fullExecution === mode.fullExecution;
-      if (confirmed && clickedToken && same && clickedToken === current.token) {
+      const stale = !!clickedToken && !(confirmed && same && clickedToken === current.token);
+      if (clickedToken && !stale) {
         if (control === "fullExecution")
           mode = changeFrontdesk(db,root,row.id,true,"card-"+randomUUID(),mode,!mode.fullExecution);
         else if (control === "reception")
@@ -193,10 +249,10 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
       }
       if (!confirmed) current = null;
       else if (!same || clickedToken)
-        current = { hwnd:header.hwnd, id:row.id, root, ...mode, token:randomUUID() };
-      const hooks = await checkHooks(root, undefined, refresh);
-      return { available:true, readOnly:!confirmed, token:current?.token ?? "", active:mode.active, fullExecution:mode.fullExecution,
-        ...hookFields(hooks) };
+        current = { hwnd:header.hwnd, epoch:header.epoch, pid:header.pid, started:header.started, id:row.id, root, ...mode, token:randomUUID() };
+      return withHooks(root,{ available:true, ...(stale ? {stale:true} : {}), readOnly:!confirmed, token:current?.token ?? "", active:mode.active, fullExecution:mode.fullExecution });
     } catch { return unknown(failureLabel); } finally { db?.close(); }
-  };
+  }
+  inspect.close = () => {catalog?.close();catalog=undefined;current=null;};
+  return inspect;
 }

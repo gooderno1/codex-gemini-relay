@@ -44,6 +44,14 @@ node scripts/preview.mjs local_dev_work/roundtrip.json
 
 The context fixture defaults to the GnuTLS diagram distributed with Git for Windows. If it is installed elsewhere, append its path to the context command. For permission checks, compare the host decision, tool result and final file contents.
 
+## Windows tray and standalone window
+
+Use an interactive Windows session. Run `.\scripts\verify-tray.ps1` from the checkout and leave the mouse idle until the fixture closes. It compiles an isolated native executable, redirects its profile and Startup folder, and checks the HWND before each real pointer action. Its independent window uses synthetic quotas and switch handlers. It saves the runtime views W1 (ready), W2 (unrecognized), S1 (settings), T1 (menu) and `tray.json` under `local_dev_work/tray-check`. Keep these outputs local.
+
+The fixture covers minimize and restore, topmost state, off-screen recovery, cancel, sign-in conflicts, follow-mode timing, preview, saving a display change and restarting a terminated card while the menu can still launch the updater. The menu tests invoke native menu items. They do not restart Explorer or log out of Windows. For manual testing in a disposable desktop session, try both displays with each startup mode. Verify that only one icon appears, that closing the last Codex window obeys the saved lifetime, and that a manual exit persists across plugin reconnects. Check another monitor, keyboard navigation, high contrast and a real sign-in separately.
+
+Run `node --test test/foreground.test.mjs` for synthetic chat registration, latest-request scheduling, stale clicks and delayed project hook results. Use test accounts for live switch changes. Record toolbar lookup, host registration and end-to-end display times separately.
+
 ## Desktop overlay
 
 Run `node plugins/agy/overlay/overlay.mjs self-test` to check control bounds and single-line text at 96, 120, 144, 168 and 192 DPI. Run `.\scripts\verify-help-pointer.ps1 -IsolatedResult local_dev_work/hook-help-pointer.json` to exercise the update button, pending hook steps, retries with and without a recognized chat and click-through with real pointer input in a synthetic window.

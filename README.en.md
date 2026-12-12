@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.5.5`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.6.0`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -22,9 +22,9 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 0.5.5 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 0.6.0 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.5.5 release notes](docs/RELEASE-0.5.5.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.6.0 release notes](docs/RELEASE-0.6.0.md).
 
 ### From macOS Terminal or Windows PowerShell
 
@@ -55,7 +55,7 @@ Run `npm run update:agy` to update. To uninstall, send `/agyoff` and run the two
 
 If the 0.4.4 updater reported “Use Node.js 24+ with node:sqlite”, select **重新检查** and install 0.5.2 or later. You can retry from the same checkout even if the previous update downloaded the source. If Node is too old or SQLite is unavailable, install Node.js 24 LTS with built-in SQLite and run `Update.cmd` in the original installation folder.
 
-**On Windows, click 更新 (Update) in the top-right corner of the quota card.** Compare the installed and latest stable versions, then select 安装 (Install) for the displayed version. The window reports the installation result and hook readiness. Open **File → New Window** in Codex to load the update. You can also double-click `Update.cmd` in the original installation folder or ask Codex to update the plugin.
+**On Windows, click 更新 (Update) in the top-right corner of the quota card.** From version 0.6.0 you can also right-click the tray icon and select 检查更新 (Check for updates). Compare the installed and latest stable versions, then select 安装 (Install) for the displayed version. The window reports the installation result and hook readiness. Open **File → New Window** in Codex to load the update. You can also double-click `Update.cmd` in the original installation folder or ask Codex to update the plugin.
 
 Run `node scripts/update.mjs --check` to check versions and installation-directory hooks or `node scripts/update.mjs` to apply the latest `vX.Y.Z` tag from the checkout's origin. From 0.5.3, unstaged edits and untracked Markdown or TXT notes in the root or under `docs/` can stay in place if the release leaves those paths unchanged. Other changes pause the update and the dialog identifies affected files. For an older updater blocked by local edits, see the [one-time upgrade steps](docs/RELEASE-0.5.3.md).
 
@@ -75,7 +75,7 @@ if ($LASTEXITCODE -eq 0) { node scripts/update.mjs }
 | --- | --- |
 | `/agy` or `/agy <task>` | Enable this chat alone, optionally sending its first task. Subsequent messages can use plain text. |
 | `/agyoff` or `/agy off` | End reception in this chat. Codex answers the next ordinary message. |
-| **本聊天由 agy 接待** on the quota card | Toggle reception for the selected chat. Use the slash command when the card cannot distinguish two chat titles. |
+| **本聊天由 agy 接待** on the quota card | Toggle reception for the foreground Codex chat. Use the slash command when the card cannot distinguish two chat titles. |
 | **agy 全量执行** | Let agy execute and verify tasks from the next turn. Turn it off to restore Codex as executor. You can also explicitly request agy execution for one task. |
 | **?** and the Hooks row | Toggle instructions. Select the row to see pending steps or refresh the check. Closing the instructions checks again. |
 
@@ -87,11 +87,24 @@ Enabling reception sends the task, available history of **this chat** (including
 
 On Windows, the local registry stores chat mode, session mappings and replies in `%LOCALAPPDATA%\codex-agy\state.sqlite`. Exiting reception stops future automatic handoffs. Existing records remain on disk. Each task uses the active chat's permissions and approval decisions. In restricted Windows sessions, agy's scoped file interface handles one UTF-8 file of up to 256 KiB per operation. Read-only sessions allow reads.
 
-## Windows quota card, startup and removal
+## Windows tray, quota card and removal
 
-Run `npm run quota:card -- start --session` to show the card for this login. It follows the foreground Codex window and hides while the right sidebar or image viewer is open. Layout detection depends on Windows UI Automation and recognizable desktop controls. Codex UI changes or a different UI language can affect detection.
+Once the desktop plugin loads, find **Codex Gemini Relay · 订阅额度** in the Windows notification area or its **∧** menu. The tray icon stays registered while the component runs. Left-click to view quotas. Right-click for the following actions.
 
-For optional sign-in startup, run `.\scripts\card-startup.ps1`. To uninstall, exit participating chats with `/agyoff` and run the following from the checkout:
+| Menu command | Action |
+| --- | --- |
+| 检查更新 | Check for updates, even when the card is unavailable. Installation requires a separate click. |
+| 切换到独立窗口 / 恢复吸附 | Save your choice of standalone or docked display. Drag the title to move the window, resize it from either side, or click × to hide it. Return to a Codex chat before docking again. If docking fails, the standalone window remains available. |
+| 窗口设置… | Choose display and startup behavior separately. Keep the standalone window on top, remember its position or reset it. |
+| 退出组件 | Close the tray and card for this run. Codex and your chat settings are unaffected. |
+
+New installations dock the card and follow Codex by default. The docked card hides during image previews and when the right sidebar is open. Left-click the tray for a temporary standalone view. Click × to return to docking. Closing the last Codex desktop window starts a 12-second grace period. Reopening Codex within it cancels shutdown.
+
+Choose **登录后常驻** to start at Windows sign-in and keep quotas and updates available without Codex. Existing managed sign-in shortcuts migrate automatically. If a desktop change prevents the plugin from loading and the tray is unavailable, run `Update.cmd` from the original checkout.
+
+Both displays use the foreground Codex chat. Return to the chat before clicking a switch. The card prioritizes the current window and local chat identity and checks project hooks separately. It hides or disables the switches when the chat cannot be verified.
+
+For a one-off session, run `npm run quota:card -- start --session`. To register sign-in startup from PowerShell, run `.\scripts\card-startup.ps1`. To uninstall, exit participating chats with `/agyoff` and run these commands from the checkout.
 
 ```powershell
 .\scripts\card-startup.ps1 -Remove

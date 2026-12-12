@@ -10,9 +10,26 @@ export function hasRoutingHooks(data) {
   return data.some(entry => required.every(event => entry.hooks?.some(h =>
     h.pluginId === "agy@codex-agy-local" && h.eventName === event && trusted(h))));
 }
-let last;
-export async function hookStatus(cwd, existing, refresh = false) {
-  if (!refresh && last?.cwd === cwd && Date.now() < last.expires) return last.report;
+// One short-lived result per project. Manual rechecks supersede older in-flight results.
+const projects = new Map();
+export function hookStatus(cwd, existing, refresh = false) {
+  const previous = projects.get(cwd);
+  if (!refresh && previous && (previous.pending || Date.now() < previous.expires)) return previous.promise;
+  const item = {pending:true};
+  item.promise = readHooks(cwd, existing).then(report => {
+    item.expires = Date.now() + (report.status === "unknown" ? 3000 : 30000);
+    item.pending = false;
+    return report;
+  }, error => {
+    if (projects.get(cwd) === item) projects.delete(cwd);
+    throw error;
+  });
+  projects.delete(cwd);
+  projects.set(cwd, item);
+  if (projects.size > 32) projects.delete(projects.keys().next().value);
+  return item.promise;
+}
+async function readHooks(cwd, existing) {
   let rpc = existing, report;
   try {
     rpc ??= await openCodex(cwd);
@@ -30,7 +47,6 @@ export async function hookStatus(cwd, existing, refresh = false) {
     report = {status:"unknown", hint:"未能读取当前项目的 Hook 状态。请在 Codex 新窗口复查。"};
   }
   finally { if (!existing && rpc) await rpc.close(); }
-  last = {cwd, report, expires: Date.now() + 30000};
   return report;
 }
 export async function routingReady(cwd, existing, refresh = false) {

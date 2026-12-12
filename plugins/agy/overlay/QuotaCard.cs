@@ -37,6 +37,9 @@ internal static class Desktop {
     internal const uint WindowOwner = 4;
 
     internal static bool IsTopmost(IntPtr window) { return (GetWindowStyle(window, -20) & 8) != 0; }
+    internal static void SetPinned(IntPtr window,bool pinned) {
+        SetWindowPos(window,new IntPtr(pinned?-1:-2),0,0,0,0,KeepSize|KeepPosition|NoActivate);
+    }
     internal static bool IsAbove(IntPtr card, IntPtr host) {
         if (GetWindow(host, PreviousWindow) == card) return true;
         bool above = false;
@@ -59,12 +62,14 @@ internal static class Desktop {
     }
 
     private static int verifiedPid;
-    private static bool IsClient(Process p) {
-        if (p.Id == verifiedPid) return true;
+    private static long verifiedStart;
+    internal static bool IsClient(Process p) {
+        if (p.Id == verifiedPid && p.StartTime.Ticks == verifiedStart) return true;
         if (!String.Equals(p.ProcessName, "ChatGPT", StringComparison.OrdinalIgnoreCase) &&
             !String.Equals(p.ProcessName, "Codex", StringComparison.OrdinalIgnoreCase)) return false;
         string exe = p.MainModule.FileName;
         if (exe.IndexOf(@"\WindowsApps\OpenAI.Codex_", StringComparison.OrdinalIgnoreCase) < 0) return false;
+        verifiedStart = p.StartTime.Ticks;
         verifiedPid = p.Id;
         return true;
     }
@@ -79,10 +84,11 @@ internal static class Desktop {
         try { using (var p = Process.GetProcessById((int)pid)) return IsClient(p) ? h : IntPtr.Zero; }
         catch (Exception) { return IntPtr.Zero; }
     }
+    private static readonly int CurrentSession=Process.GetCurrentProcess().SessionId;
     internal static bool ClientOpen() {
         foreach (string name in new[] { "ChatGPT", "Codex" })
             foreach (var p in Process.GetProcessesByName(name)) using (p) {
-                try { if (p.MainWindowHandle != IntPtr.Zero && IsClient(p)) return true; }
+                try { if (p.SessionId==CurrentSession && p.MainWindowHandle != IntPtr.Zero && IsClient(p)) return true; }
                 catch (Exception) { }
             }
         return false;
@@ -120,9 +126,13 @@ public class HookCheck {
         }
     }
 }
-public class CardMode { public HookCheck[] checks { get; set; } public bool available { get; set; } public bool readOnly { get; set; } public bool active { get; set; } public bool fullExecution { get; set; } public string token { get; set; } public string label { get; set; } public string hint { get; set; } public string hookState { get; set; } public string hookLabel { get; set; } }
-public class Snapshot { public string @checked { get; set; } public Group[] groups { get; set; } public bool capture { get; set; }
-    public CardMode cardMode { get; set; } public long sequence { get; set; } }
+public class CardMode { public bool stale { get; set; } public HookCheck[] checks { get; set; } public bool available { get; set; } public bool readOnly { get; set; } public bool active { get; set; } public bool fullExecution { get; set; } public string token { get; set; } public string label { get; set; } public string hint { get; set; } public string hookState { get; set; } public string hookLabel { get; set; } }
+public class Snapshot {
+    public CardOptions settings {get;set;}
+    public bool open {get;set;} public bool preview {get;set;} public bool reset {get;set;}
+    public bool probeDock {get;set;} public int attempt {get;set;} public bool ping {get;set;}
+    public string @checked { get; set; } public Group[] groups { get; set; } public bool capture { get; set; }
+    public bool partial { get; set; } public bool invalidate { get; set; } public bool routeChanged { get; set; } public CardMode cardMode { get; set; } public long sequence { get; set; } }
 internal sealed class Owner : IWin32Window {
     public IntPtr Handle { get; private set; }
     public Owner(IntPtr handle) { Handle = handle; }
@@ -132,6 +142,7 @@ internal sealed class Owner : IWin32Window {
 // transparent layered window so clicks outside it reach the original host.
 internal sealed class PointerButton : Button {
     private bool pressed;
+    internal string Token, PressedToken;
     internal string SwitchLabel;
     internal bool SwitchOn, Dark;
     internal string StatusTitle, StatusAction, StatusDetail, StatusKind;
@@ -182,6 +193,13 @@ internal sealed class PointerButton : Button {
         if (StatusTitle != null) { DrawStatus(g,s,flags); return; }
         if (SwitchLabel == null) {
             var box = new RectangleF(1, 1, Width - 3, Height - 3);
+            if (Text=="×") {
+                using(var pen=new Pen(ink,Math.Max(1,1.4f*s))) {
+                    g.DrawLine(pen,Width*.31f,Height*.31f,Width*.69f,Height*.69f);
+                    g.DrawLine(pen,Width*.69f,Height*.31f,Width*.31f,Height*.69f);
+                }
+                return;
+            }
             bool update = Text == "更新" && !SystemInformation.HighContrast;
             using (var pen = new Pen(Dark ? Color.FromArgb(114,139,165) : Color.FromArgb(191,209,230), Math.Max(1,s)))
             using (var edge = QuotaCard.Rounded(box, Text == "?" ? box.Height / 2 : 5 * s)) {
@@ -211,13 +229,13 @@ internal sealed class PointerButton : Button {
     protected override void WndProc(ref Message m) {
         if (m.Msg == 0x21) { m.Result = new IntPtr(3); return; } // MA_NOACTIVATE
         if (m.Msg == 0x201 || m.Msg == 0x203) {
-            pressed = true; Capture = true; return;
+            PressedToken=Token; pressed = true; Capture = true; return;
         }
         if (m.Msg == 0x202) {
             int xy = unchecked((int)m.LParam.ToInt64());
             bool click = pressed && ClientRectangle.Contains((short)(xy & 0xffff), (short)(xy >> 16));
             pressed = false; Capture = false;
-            if (click && Enabled) OnClick(EventArgs.Empty);
+            if (click && Enabled && Token == PressedToken) OnClick(EventArgs.Empty);
             return;
         }
         if (m.Msg == 0x215 || m.Msg == 0x1f) pressed = false;
@@ -263,7 +281,7 @@ internal sealed class CardHelpButton : Form {
         base.WndProc(ref m);
     }
 }
-internal sealed class QuotaCard : Form {
+internal sealed partial class QuotaCard : Form {
     private readonly JavaScriptSerializer json = new JavaScriptSerializer();
     private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 250 };
     private readonly SourcesPanelMonitor panelMonitor;
@@ -335,14 +353,27 @@ internal sealed class QuotaCard : Form {
         helpButton = new CardHelpButton(toggleHelp);
         hookButton = new CardHelpButton(delegate {
             if (!Visible || showHelp || pendingClick) return;
+            if (detached && Desktop.ForegroundHost()==IntPtr.Zero) {
+                cardMode.label="请先回到 Codex 聊天"; Invalidate(); TickWindow(); return;
+            }
             if (cardMode.hookState == "action_required") toggleHelp();
             else clickMode("refreshHooks");
         }, "Hooks");
+        closeButton=new CardHelpButton(HideDetached,"×");
+        closeButton.Button.AccessibleName="收回托盘";
+        closeButton.Hint.SetToolTip(closeButton.Button,"收回托盘");
         updateButton = new CardHelpButton(onUpdateClick ?? OpenUpdateWindow, "更新");
         updateButton.Hint.SetToolTip(updateButton.Button, "检查 Codex Gemini Relay 更新");
         modeButton = new CardHelpButton(delegate { clickMode("reception"); }, "本聊天由 agy 接待");
         fullExecutionButton = new CardHelpButton(delegate { clickMode("fullExecution"); }, "agy 全量执行");
         if (!live) return;
+        headers = new HeaderReader(delegate(IntPtr source) {
+            try { BeginInvoke((Action)delegate {
+                if (source != IntPtr.Zero && source != modeHost) return;
+                if (modeHost != IntPtr.Zero) ResetIdentity(IntPtr.Zero);
+                TickWindow();
+            }); } catch (InvalidOperationException) { }
+        });
         panelMonitor = new SourcesPanelMonitor(delegate {
             try { BeginInvoke((Action)TickWindow); } catch (InvalidOperationException) { }
         });
@@ -374,13 +405,19 @@ internal sealed class QuotaCard : Form {
     protected override CreateParams CreateParams {
         get {
             var cp = base.CreateParams;
+            if(detached) {
+                cp.Style |= 0x80000 | 0x20000; // system menu, taskbar minimize
+                cp.ExStyle |= 0x40000;
+                return cp;
+            }
             // WS_EX_NOACTIVATE | TOOLWINDOW | TRANSPARENT | LAYERED
             cp.ExStyle |= 0x08000000 | 0x80 | 0x20 | 0x80000;
             return cp;
         }
     }
     protected override void WndProc(ref Message m) {
-        if (m.Msg == 0x84) { m.Result = new IntPtr(-1); return; }  // HTTRANSPARENT
+        if (detached && DetachedMessage(ref m)) return;
+        if (!detached && m.Msg == 0x84) { m.Result = new IntPtr(-1); return; }  // HTTRANSPARENT
         base.WndProc(ref m);
     }
     private void ReadUpdates() {
@@ -388,11 +425,26 @@ internal sealed class QuotaCard : Form {
         try {
             while ((line = Console.ReadLine()) != null) {
                 var update = new JavaScriptSerializer().Deserialize<Snapshot>(line);
+                if (update!=null && (update.settings!=null || update.probeDock || update.ping)) {
+                    BeginInvoke((Action)delegate { Configure(update); });
+                    continue;
+                }
+                if (update != null && update.invalidate) {
+                    BeginInvoke((Action)delegate {
+                        if (update.routeChanged && modeHost!=IntPtr.Zero) { ResetIdentity(IntPtr.Zero); TickWindow(); }
+                        else if (!pendingClick) { nextMode=DateTime.MinValue; ProbeMode(null); }
+                    });
+                    continue;
+                }
                 if (update != null && update.cardMode != null) {
                     BeginInvoke((Action)delegate {
                         if (update.sequence != sequence) return;
+                        if (modeHost != Desktop.ForegroundHost()) { ResetIdentity(IntPtr.Zero); TickWindow(); return; }
+                        if(pendingClick && (update.cardMode.stale || !update.cardMode.available)) Emit(new {kind="stale"});
                         probing = false;
                         pendingClick = false;
+                        nextMode = DateTime.UtcNow.AddMilliseconds(update.cardMode.available ? 350 : Backoff());
+                        if (update.cardMode.available) retryIndex=0;
                         bool headerChanged = cardMode.available != update.cardMode.available || cardMode.hookState != update.cardMode.hookState;
                         cardMode = update.cardMode;
                         if (Visible) TickWindow();
@@ -423,9 +475,12 @@ internal sealed class QuotaCard : Form {
         bool saved = false;
         if (Visible && data != null) {
             try {
-                string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "codex-agy", "overlay");
+                string folder = Application.StartupPath;
                 using (var img = new Bitmap(Width, Height)) {
                     DrawToBitmap(img, new Rectangle(Point.Empty, Size));
+                    foreach(var part in OwnedForms.OfType<CardHelpButton>().Where(f=>f.Visible)) {
+                        part.Button.DrawToBitmap(img, new Rectangle(part.Left-Left,part.Top-Top,part.Width,part.Height));
+                    }
                     img.MakeTransparent(ClearKey);
                     img.Save(Path.Combine(folder, "quota-card.png"), System.Drawing.Imaging.ImageFormat.Png);
                     saved = true;
@@ -492,6 +547,7 @@ internal sealed class QuotaCard : Form {
         target.ScaleText(scale);
         if (target.Bounds != bounds) target.Bounds = bounds;
         target.Button.Enabled = cardMode.available && !cardMode.readOnly && !pendingClick;
+        target.Button.Token = cardMode.token;
         target.Button.SwitchLabel = label;
         target.Button.SwitchOn = on;
         target.Button.Dark = dark;
@@ -510,16 +566,17 @@ internal sealed class QuotaCard : Form {
         string state = cardMode.hookState;
         bool ready = state == "ready", pending = state == "action_required";
         bool noProject = !cardMode.available && String.IsNullOrEmpty(state);
-        string label = noProject ? "等待识别项目" : ready ? "Hooks 已就绪" :
+        bool checking = state == "checking";
+        string label = checking ? "正在核验 Hooks" : noProject ? "等待识别项目" : ready ? "Hooks 已就绪" :
             pending ? (cardMode.hookLabel ?? "Hooks 需处理") : "Hooks 未核验";
-        string action = ready ? "3/3" : pending ? (bounds.Width < 215*scale ? "步骤" : "查看步骤 ›") : "重试";
+        string action = checking ? "…" : ready ? "3/3" : pending ? (bounds.Width < 215*scale ? "步骤" : "查看步骤 ›") : "重试";
         string detail = null;
         if (!cardMode.available) {
             detail = cardMode.label;
             if (String.IsNullOrEmpty(detail) || detail == "正在识别当前聊天")
                 detail = String.IsNullOrEmpty(lastTitle) ? "进入聊天后检查 Hooks" : "未识别当前聊天";
         }
-        string hint = pending ? cardMode.hint : ready ? "当前项目的三项 Hooks 已就绪，点击重新检查。" :
+        string hint = checking ? "正在核验当前项目的三项 Hooks。" : pending ? cardMode.hint : ready ? "当前项目的三项 Hooks 已就绪，点击重新检查。" :
             noProject ? "未确定项目，尚未检查 Hooks。点击重试。" : "未能读取当前项目的 Hooks，点击重试。";
         if (!cardMode.available && detail != null && detail.StartsWith("同名聊天"))
             hint += "可在当前聊天用 /agy 或 /agyoff 切换接待。";
@@ -538,8 +595,60 @@ internal sealed class QuotaCard : Form {
         if (!hookButton.Visible) hookButton.Show(this);
         Desktop.EnsureAboveOwner(hookButton.Handle, Handle);
     }
+    private void LayoutButtons(Rectangle bounds) {
+        int side = ToPixels(23, scale);
+        var target = new Rectangle(bounds.Right - side - ToPixels(8, scale), bounds.Top + ToPixels(6, scale), side, side);
+        int shift=detached ? ToPixels(27,scale) : 0;
+        if (detached) {
+            closeButton.Bounds=target;
+            closeButton.ScaleText(scale);
+            closeButton.Button.BackColor=Surface;
+            closeButton.Button.ForeColor=Muted;
+            if(!closeButton.Visible) closeButton.Show(this);
+            Desktop.EnsureAboveOwner(closeButton.Handle,Handle);
+            target.X-=shift;
+        }
+        if (showHelp) updateButton.Hide();
+        else {
+            var updateBounds = Rectangle.FromLTRB(bounds.Right - shift - ToPixels(50,scale), target.Top, bounds.Right - shift - ToPixels(8,scale), target.Bottom);
+            updateButton.ScaleText(scale);
+            if (updateButton.Bounds != updateBounds) updateButton.Bounds = updateBounds;
+            updateButton.Button.BackColor = Surface;
+            updateButton.Button.Dark = dark;
+            updateButton.Button.ForeColor = Ink;
+            if (!updateButton.Visible) updateButton.Show(this);
+            Desktop.EnsureAboveOwner(updateButton.Handle, Handle);
+            target.X = updateBounds.Left - ToPixels(4,scale) - side;
+        }
+        helpButton.ScaleText(scale);
+        if (helpButton.Bounds != target) helpButton.Bounds = target;
+        helpButton.Button.AccessibleDescription = "展开或收起 agy 使用说明";
+        helpButton.Button.BackColor = Surface;
+        helpButton.Button.Dark = dark;
+        helpButton.Button.ForeColor = Muted;
+        if (!helpButton.Visible) helpButton.Show(this);
+        Desktop.EnsureAboveOwner(helpButton.Handle, Handle);
+        int inset = ToPixels(8,scale);
+        if (showHelp) hookButton.Hide();
+        else ShowHooks(new Rectangle(bounds.Left + inset,bounds.Top + ToPixels(34,scale),
+            bounds.Width - 2 * inset, ToPixels(cardMode.available ? 24 : 47,scale)));
+        if (showHelp || !cardMode.available) { modeButton.Hide(); fullExecutionButton.Hide(); }
+        else {
+            var modeBounds = new Rectangle(bounds.Left + inset,bounds.Top + ToPixels(33 + SetupHeight,scale),
+                bounds.Width - 2 * inset,ToPixels(28,scale));
+            bool pending = cardMode.active && cardMode.hookState != "ready";
+            string reception = cardMode.readOnly ? "接待开关 · 只读" : !pending ? "本聊天由 agy 接待" :
+                cardMode.hookState == "action_required" ? "接待已选 · 待生效" : "接待已选 · 待核验";
+            ShowModeButton(modeButton,modeBounds,reception,cardMode.active,cardMode.active ? "开" : "关");
+            modeBounds.Offset(0,ToPixels(29,scale));
+            bool waiting = cardMode.fullExecution && (!cardMode.active || pending);
+            ShowModeButton(fullExecutionButton,modeBounds,waiting ? "全量执行 · 待生效" : "agy 全量执行",
+                cardMode.fullExecution && cardMode.active,waiting ? null : cardMode.fullExecution ? "开" : "关");
+        }
+    }
     private bool Follow(IntPtr host, Rectangle bounds) {
         if (host == IntPtr.Zero) {
+            closeButton.Hide();
             helpButton.Hide();
             hookButton.Hide();
             updateButton.Hide();
@@ -555,45 +664,7 @@ internal sealed class QuotaCard : Form {
         if (!Visible) Show(new Owner(host));
         if (Desktop.EnsureAboveOwner(Handle, host)) {
             if (!showHelp && modeHost != host) ResetIdentity(host);
-            int side = ToPixels(23, scale);
-            var target = new Rectangle(bounds.Right - side - ToPixels(8, scale), bounds.Top + ToPixels(6, scale), side, side);
-            if (showHelp) updateButton.Hide();
-            else {
-                var updateBounds = Rectangle.FromLTRB(bounds.Right - ToPixels(50,scale), target.Top, bounds.Right - ToPixels(8,scale), target.Bottom);
-                updateButton.ScaleText(scale);
-                if (updateButton.Bounds != updateBounds) updateButton.Bounds = updateBounds;
-                updateButton.Button.BackColor = Surface;
-                updateButton.Button.Dark = dark;
-                updateButton.Button.ForeColor = Ink;
-                if (!updateButton.Visible) updateButton.Show(this);
-                Desktop.EnsureAboveOwner(updateButton.Handle, Handle);
-                target.X = updateBounds.Left - ToPixels(4,scale) - side;
-            }
-            helpButton.ScaleText(scale);
-            if (helpButton.Bounds != target) helpButton.Bounds = target;
-            helpButton.Button.AccessibleDescription = "展开或收起 agy 使用说明";
-            helpButton.Button.BackColor = Surface;
-            helpButton.Button.Dark = dark;
-            helpButton.Button.ForeColor = Muted;
-            if (!helpButton.Visible) helpButton.Show(this);
-            Desktop.EnsureAboveOwner(helpButton.Handle, Handle);
-            int inset = ToPixels(8,scale);
-            if (showHelp) hookButton.Hide();
-            else ShowHooks(new Rectangle(bounds.Left + inset,bounds.Top + ToPixels(34,scale),
-                bounds.Width - 2 * inset, ToPixels(cardMode.available ? 24 : 47,scale)));
-            if (showHelp || !cardMode.available) { modeButton.Hide(); fullExecutionButton.Hide(); }
-            else {
-                var modeBounds = new Rectangle(bounds.Left + inset,bounds.Top + ToPixels(33 + SetupHeight,scale),
-                    bounds.Width - 2 * inset,ToPixels(28,scale));
-                bool pending = cardMode.active && cardMode.hookState != "ready";
-                string reception = cardMode.readOnly ? "接待开关 · 只读" : !pending ? "本聊天由 agy 接待" :
-                    cardMode.hookState == "action_required" ? "接待已选 · 待生效" : "接待已选 · 待核验";
-                ShowModeButton(modeButton,modeBounds,reception,cardMode.active,cardMode.active ? "开" : "关");
-                modeBounds.Offset(0,ToPixels(29,scale));
-                bool waiting = cardMode.fullExecution && (!cardMode.active || pending);
-                ShowModeButton(fullExecutionButton,modeBounds,waiting ? "全量执行 · 待生效" : "agy 全量执行",
-                    cardMode.fullExecution && cardMode.active,waiting ? null : cardMode.fullExecution ? "开" : "关");
-            }
+            LayoutButtons(bounds);
             return true;
         }
         helpButton.Hide();
@@ -623,79 +694,62 @@ internal sealed class QuotaCard : Form {
         nextRead = now.AddMinutes(2);
         return true;
     }
-    private bool pendingClick;
+    private readonly HeaderReader headers;
+    private bool pendingClick, reading;
+    private int retryIndex;
+    private long epoch;
     private string lastProject, lastTitle, lastRoute;
+    private static readonly int[] retries = {100,250,500,1000};
+    private int Backoff() { return retries[Math.Min(retryIndex++,retries.Length-1)]; }
     private void ResetIdentity(IntPtr host) {
-        modeHost = host; cardMode = new CardMode(); sequence++;
+        if(pendingClick) Emit(new {kind="stale"});
+        modeHost = host; cardMode = new CardMode(); sequence++; epoch++;
         lastProject = lastTitle = lastRoute = null;
-        probing = false; pendingClick = false; nextMode = DateTime.MinValue;
+        probing = pendingClick = reading = false; retryIndex = 0; nextMode = DateTime.MinValue;
+        modeButton.Button.Enabled = fullExecutionButton.Button.Enabled = false;
+        if (headers != null) Emit(new {kind="cancel-read",sequence=sequence});
     }
     private void ProbeMode(string control) {
         bool click = control == "reception" || control == "fullExecution";
         var host = Desktop.ForegroundHost();
-        if (!Visible || host == IntPtr.Zero || modeHost != host || showHelp || (click && (!cardMode.available || pendingClick))) return;
-        if (control == null && DateTime.UtcNow < nextMode) return;
-        string project = "", title = "";
-        bool titleButton = false;
-        try {
-            var root = UIA.AutomationElement.FromHandle(host);
-            var bar = root.FindFirst(UIA.TreeScope.Descendants, new UIA.AndCondition(
-                new UIA.PropertyCondition(UIA.AutomationElement.IsOffscreenProperty, false), new UIA.OrCondition(
-                new UIA.PropertyCondition(UIA.AutomationElement.NameProperty, "聊天工具栏"),
-                new UIA.PropertyCondition(UIA.AutomationElement.NameProperty, "Chat toolbar"),
-                new UIA.PropertyCondition(UIA.AutomationElement.NameProperty, "聊天工具列"))));
-            string documentRoute = null;
-            if (bar != null) {
-                var parent = bar;
-                while (parent != null && parent.Current.ControlType != UIA.ControlType.Document)
-                    parent = UIA.TreeWalker.ControlViewWalker.GetParent(parent);
-                if (parent != null) {
-                    Uri url;
-                    var value = parent.GetCurrentPropertyValue(UIA.ValuePattern.ValueProperty, true) as string;
-                    if (Uri.TryCreate(value, UriKind.Absolute, out url) && url.Scheme == "app" && url.Host == "-") {
-                        if (url.AbsolutePath.StartsWith("/local/")) documentRoute = url.PathAndQuery;
-                        else if (url.Fragment.StartsWith("#/local/")) documentRoute = url.Fragment.Substring(1);
-                    }
+        if (headers == null || !Visible || host == IntPtr.Zero || modeHost != host || showHelp || pendingClick ||
+            (click && (!cardMode.available || cardMode.readOnly || String.IsNullOrEmpty(cardMode.token)))) return;
+        if (control == null && (reading || probing || DateTime.UtcNow < nextMode)) return;
+        var token = click ? cardMode.token : null;
+        if (control != null) { sequence++; epochRead++; }
+        long job=++epochRead;
+        long origin=epoch;
+        reading=true; pendingClick=click;
+        headers.Request(host,click,delegate(HeaderReader.Header info) {
+            try { BeginInvoke((Action)delegate {
+                if (epoch != origin || epochRead != job) return;
+                reading=false;
+                if (host != Desktop.ForegroundHost() || !Visible || showHelp) { ResetIdentity(IntPtr.Zero); return; }
+                if (info==null || String.IsNullOrWhiteSpace(info.title)) {
+                    int delay = Backoff();
+                    if (!String.IsNullOrEmpty(lastTitle)) ResetIdentity(host);
+                    cardMode=new CardMode {label="等待首次消息或聊天信息"};
+                    pendingClick=probing=false;
+                    nextMode=DateTime.UtcNow.AddMilliseconds(delay);
+                    TickWindow();
+                    return;
                 }
-                var nodes = bar.FindAll(UIA.TreeScope.Descendants, new UIA.OrCondition(
-                    new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty, UIA.ControlType.Text),
-                    new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty, UIA.ControlType.Button),
-                    new UIA.PropertyCondition(UIA.AutomationElement.ControlTypeProperty, UIA.ControlType.Image)));
-                foreach (UIA.AutomationElement e in nodes) {
-                    if (e.Current.IsOffscreen) continue;
-                    var name = e.Current.Name;
-                    // Desktop 26.1209 exposes the title as a named button with
-                    // no child text or project image. Ignore toolbar actions.
-                    if (e.Current.ControlType == UIA.ControlType.Button) {
-                        if (!(e.Current.ClassName ?? "").Split(' ').Contains("text-conversation-title")) continue;
-                        if (titleButton || String.IsNullOrWhiteSpace(name)) { title = ""; break; }
-                        titleButton = true;
-                    }
-                    if (e.Current.ControlType == UIA.ControlType.Image) {
-                        foreach (var prefix in new[]{"项目：","项目:","Project:","專案："}) if (name.StartsWith(prefix)) project=name.Substring(prefix.Length).Trim();
-                    } else if (!String.IsNullOrWhiteSpace(name)) {
-                        if (title.Length > 0 && name != title) { title = ""; break; }
-                        title = name;
-                    }
+                if (lastProject != info.project || lastTitle != info.title || lastRoute != info.documentRoute) {
+                    ResetIdentity(host);
+                    lastProject=info.project; lastTitle=info.title; lastRoute=info.documentRoute;
+                    token=null; control=null;
+                    Invalidate();
                 }
-            }
-            uint pid;
-            Desktop.GetWindowThreadProcessId(host,out pid);
-            long started;
-            using (var p = Process.GetProcessById((int)pid)) started = new DateTimeOffset(p.StartTime).ToUnixTimeMilliseconds();
-            if (host != Desktop.ForegroundHost()) { ResetIdentity(IntPtr.Zero); return; }
-            if (lastProject != project || lastTitle != title || lastRoute != documentRoute) {
-                ResetIdentity(host);
-                lastProject = project; lastTitle = title; lastRoute = documentRoute;
-                control = null; click = false;
-                Invalidate();
-            } else if (control == null && probing) { nextMode = DateTime.UtcNow.AddSeconds(1); return; }
-            probing = true; pendingClick = click;
-            nextMode = DateTime.UtcNow.AddSeconds(1);
-            Emit(new {kind="chat-mode",sequence=++sequence, header=new {pid,started,hwnd=host.ToInt64(),project,title,titleButton,documentRoute}, control, clickedToken=click ? cardMode.token : null});
-        } catch (Exception) { ResetIdentity(host); nextMode=DateTime.UtcNow.AddSeconds(1); }
+                info.epoch=epoch;
+                probing=true;
+                Emit(new {kind="chat-mode",sequence=++sequence,header=info,control=control,clickedToken=token});
+                if (token==null && !cardMode.available) TickWindow();
+            }); } catch (InvalidOperationException) { }
+        });
     }
+    private long epochRead;
     private void TickWindow() {
+        if(detached) { TickDetached(); return; }
         var now = DateTime.UtcNow;
         var host = Desktop.ForegroundHost();
         var area = host == IntPtr.Zero ? Rectangle.Empty : Desktop.ClientArea(host);
@@ -716,7 +770,7 @@ internal sealed class QuotaCard : Form {
             return;
         }
         closedSince = DateTime.MinValue;
-        timer.Interval = 250;
+        timer.Interval = retryIndex > 0 && retryIndex < 4 ? 65 : 150;
         int dpi = (int)Desktop.GetDpiForWindow(host);
         if (dpi == 0) dpi = 96;
         scale = dpi / 96f;
@@ -837,6 +891,7 @@ internal sealed class QuotaCard : Form {
         }
         if (showHelp) {
             Label(g, "agy 使用说明", 12, 4, w - 47, 24, 14, ink, true, false);
+            if (detached) ScrollBody(g,w,32);
             HelpRows(g, w, ink, true, shortHelp, cardMode.checks);
             return;
         }
@@ -844,10 +899,11 @@ internal sealed class QuotaCard : Form {
         float y = (compact ? 112 : 115) + offset;
         float resetWidth = !compact && w < 280 ? 72 : ResetWidth;
         float valueX = w - 11 - ValueWidth, resetX = valueX - resetWidth - 2;
-        Label(g, "订阅额度", 9, 3, TitleWidth(w), 28, 16, ink, true, false);
+        Label(g, "订阅额度", 9, 3, detached ? w-165 : TitleWidth(w), 28, 16, ink, true, false);
         DateTime at;
         if (w >= 226 && data != null && DateTime.TryParse(data.@checked, out at))
-            Label(g, at.ToLocalTime().ToString("HH:mm"), w - 125, 3, 44, 28, 11, muted, false, true);
+            Label(g, at.ToLocalTime().ToString("HH:mm"), w - (detached?152:125), 3, 44, 28, 11, muted, false, true);
+        if(detached) ScrollBody(g,w,93+offset);
         if (compact) {
             Label(g, "最低剩余", 10, 93 + offset, w - 72, 19, 10, muted, false, false);
             Label(g, "手动重置", w - 62, 93 + offset, 52, 19, 10, muted, false, true);
@@ -900,6 +956,8 @@ internal sealed class QuotaCard : Form {
             if (updateWindow != null) updateWindow.Dispose();
             if (modeButton != null) modeButton.Dispose();
             if (fullExecutionButton != null) fullExecutionButton.Dispose();
+            if (closeButton != null) closeButton.Dispose();
+            if (headers != null) headers.Dispose();
             if (panelMonitor != null) panelMonitor.Dispose();
         }
         base.Dispose(disposing);
@@ -907,10 +965,16 @@ internal sealed class QuotaCard : Form {
 
     [STAThread] public static void Main(string[] args) {
         Desktop.SetProcessDpiAwarenessContext(new IntPtr(-4));
+        if(args.Contains("--tray-status") || args.Contains("--stop-tray") || args.Contains("--tray") || args.Contains("--login") || args.Contains("--startup") || args.Contains("--remove-startup")) {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            TrayHost.Start(args);
+            return;
+        }
         if (args.Length == 1 && args[0] == "--update-dialog") {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            using (var dialog = new PluginUpdateForm()) Application.Run(dialog);
+            TrayHost.RunUpdater();
             return;
         }
         var encoding = new UTF8Encoding(false);

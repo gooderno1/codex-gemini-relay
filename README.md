@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.5.5`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.6.0`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -24,9 +24,9 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前账户安装 Codex Gemini Relay 0.5.5。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
+> 帮我在当前账户安装 Codex Gemini Relay 0.6.0。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.5.5 版本说明](docs/RELEASE-0.5.5.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.6.0 版本说明](docs/RELEASE-0.6.0.md)
 
 ### 在 macOS 终端或 Windows PowerShell 安装
 
@@ -56,7 +56,7 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 **从 0.4.4 更新时卡在「Use Node.js 24+ with node:sqlite」**，先点「重新检查」，再点「安装 0.5.2」或更高版本。即使上次已下载源码，也可在原目录继续。若仍提示 Node 版本过低或 SQLite 不可用，请安装带内置 SQLite 的 Node.js 24 LTS，双击原安装目录里的 `Update.cmd` 重试，无需卸载插件。
 
-**Windows 用户可点击额度卡右上角的「更新」**。窗口会显示已安装版本和最新正式版。有新版时点击「安装」及对应版本号，完成后可看到安装结果和 Hook 状态。在 Codex 选择 **文件 → 新建窗口** 加载新版。也可双击原安装目录的 `Update.cmd`，或请 Codex 代为更新。
+**Windows 用户可点击额度卡右上角的「更新」**。从 0.6.0 起也可右键系统托盘图标，选择「检查更新」。窗口会显示已安装版本和最新正式版。有新版时点击「安装」及对应版本号，完成后可看到安装结果和 Hook 状态。在 Codex 选择 **文件 → 新建窗口** 加载新版。也可双击原安装目录的 `Update.cmd`，或请 Codex 代为更新。
 
 在安装目录运行 `node scripts/update.mjs --check` 检查版本和安装目录的 Hooks，不安装更新。运行 `node scripts/update.mjs` 执行更新。更新器从该仓库的 `origin` 选择最高的 `vX.Y.Z` 标签，沿用已登记的插件和聊天设置。网络中断后可重复运行。
 
@@ -78,7 +78,7 @@ if ($LASTEXITCODE -eq 0) { node scripts/update.mjs }
 | --- | --- |
 | `/agy` 或 `/agy 任务` | 为当前聊天开启接待，可同时发送第一项任务。以后直接输入即可。 |
 | `/agyoff` 或 `/agy off` | 退出本聊天的接待，下一条普通消息由 Codex 回复。 |
-| 额度卡的「本聊天由 agy 接待」 | 切换所选聊天的接待状态。遇到同名聊天难以识别时，在输入框里用命令。 |
+| 额度卡的「本聊天由 agy 接待」 | 切换当前前台聊天的接待状态。遇到同名聊天难以识别时，在输入框里用命令。 |
 | 「agy 全量执行」 | 从下一轮起由 agy 执行和验收。关闭后恢复 Codex 执行。也可以只在一条任务里说「这次请 agy 亲自做」。 |
 | 卡片标题的 `?` 和下方的 Hooks 状态条 | 问号展开或收起说明。待处理时点状态条看逐项结果和步骤，收起后复查。就绪时点状态条可刷新，未核验时可重试。 |
 
@@ -90,11 +90,24 @@ if ($LASTEXITCODE -eq 0) { node scripts/update.mjs }
 
 Windows 上的聊天开关、会话对应关系和回执保存在 `%LOCALAPPDATA%\codex-agy\state.sqlite`。退出接待会停止后续自动转交，已有记录保留在磁盘上。工具沿用当前聊天的权限和审批决定。Windows 受限环境中，agy 的专用文件接口每次处理一个不超过 256 KiB 的 UTF-8 文本文件，只读环境仅可读取。
 
-## Windows 额度卡、自启动与卸载
+## Windows 托盘、额度卡与卸载
 
-运行 `npm run quota:card -- start --session` 可在本次登录显示额度卡。卡片跟随前台的 Codex 聊天，打开右侧栏或图片预览时自动隐藏。定位依赖 Windows UI Automation 和可识别的桌面控件，桌面改版或不同界面语言可能影响识别。
+打开 Codex 桌面端并加载插件后，在任务栏右下角或 **∧** 中找到 **Codex Gemini Relay · 订阅额度**。组件运行时保留一个托盘图标。左键查看额度，右键打开菜单。
 
-如需登录时自启动，运行 `.\scripts\card-startup.ps1`。卸载时先在已接待的聊天发送 `/agyoff`，再从仓库根目录运行：
+| 右键菜单 | 使用方法 |
+| --- | --- |
+| 检查更新 | 直接打开更新窗口。看到可用版本后，点「安装」才会升级。卡片无法定位或异常退出时也可以用。 |
+| 切换到独立窗口 / 恢复吸附 | 保存显示方式。独立窗口可拖动「订阅额度」移动，拖动左右边缘调宽，点 × 收回托盘。恢复吸附前先打开 Codex 聊天，定位失败会保留独立窗口。 |
+| 窗口设置… | 分别选择显示方式和运行方式。独立窗口可设为置顶、记住位置或恢复默认位置。 |
+| 退出组件 | 结束本次运行。保留 Codex 和原有聊天设置。 |
+
+新安装默认**吸附在 Codex 内**并**随 Codex 启停**。打开右侧栏或图片预览时吸附卡会隐藏。左键托盘可临时用独立窗口查看，点 × 后恢复原偏好。最后一个 Codex 桌面窗口关闭约 12 秒后组件退出，期间重新打开窗口会取消退出。
+
+选择**登录后常驻**可在登录 Windows 后启动托盘，即使未打开 Codex 也能看额度、检查更新。旧版已启用的受管登录项会自动迁移。若 Codex 改版导致插件没有加载且托盘也未启动，可从原安装目录双击 `Update.cmd`。
+
+两种显示方式都只操作当前可确认的 Codex 聊天。先回到目标聊天，再直接点击开关。切换时优先核对前台窗口、标题与本地聊天标识，项目 Hooks 单独检查。没有足够信息时隐藏或禁用开关，额度和更新仍可用。
+
+也可用 `npm run quota:card -- start --session` 临时启动，或运行 `.\scripts\card-startup.ps1` 登记登录启动。卸载前，在已接待的聊天发送 `/agyoff`，然后从仓库根目录依次执行以下命令。
 
 ```powershell
 .\scripts\card-startup.ps1 -Remove

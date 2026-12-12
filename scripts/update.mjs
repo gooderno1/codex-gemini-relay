@@ -158,11 +158,11 @@ async function update(checkOnly, expectedVersion) {
     const overlay = path.join(root,"plugins","agy","overlay","overlay.mjs");
     const {command} = await import(pathToFileURL(overlay));
     const card = process.platform === "win32" ? await command().catch(() => null) : null;
-    if (card?.lifetime === "windows-session" && compareVersions(card.version, after.version) < 0) {
+    if (card && compareVersions(card.version, after.version) < 0) {
       try {
-        const output = await run(process.execPath,[overlay,"start","--session"],"额度卡重载失败。",30000);
+        const output = await run(process.execPath,[overlay,"start",...(card.lifetime==="windows-session"?["--session"]:[])],"额度卡重载失败。",30000);
         if (JSON.parse(output).version !== after.version) throw Error();
-      } catch { cardNotice = "登录会话的额度卡尚未切换，可在原安装目录运行 npm run quota:card -- start --session 重试。"; }
+      } catch { cardNotice = "组件尚未切换，可在原安装目录运行 npm run quota:card -- start 重试。"; }
     }
     return {...info, previous:before.version, installed:after.version, status:comparison === 0 ? "current" : "updated", hooks:result.hooks, cardNotice};
   } finally { lock?.close(); }
