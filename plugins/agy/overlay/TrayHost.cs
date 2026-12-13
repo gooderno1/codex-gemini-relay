@@ -69,6 +69,12 @@ internal sealed class TrayHost : ApplicationContext {
             Environment.SetEnvironmentVariable("CODEX_AGY_CARD_NODE",args[1]);
             Environment.SetEnvironmentVariable("CODEX_AGY_CARD_CODEX",args[2]);
             Environment.SetEnvironmentVariable("CODEX_AGY_ENTRY",null);
+            Environment.SetEnvironmentVariable("CODEX_AGY_QUOTA_WORKER",null);
+            string module=Path.ChangeExtension(Application.ExecutablePath,".mjs");
+            using(var child=Process.Start(new ProcessStartInfo(args[1],"\""+module+"\""){
+                WorkingDirectory=Application.StartupPath,UseShellExecute=false,CreateNoWindow=true
+            })) {}
+            return;
         }
         if (args.Contains("--startup") || args.Contains("--remove-startup")) {
             try { LoginEntry.Set(args.Contains("--startup")); }
@@ -189,7 +195,7 @@ internal sealed class TrayHost : ApplicationContext {
     private void Publish() {
         try {
             using(var p=Process.GetCurrentProcess()) File.WriteAllText(Presence,json.Serialize(new {
-                version=Environment.GetEnvironmentVariable("CODEX_AGY_RELEASE")??"0.6.3",
+                version=Environment.GetEnvironmentVariable("CODEX_AGY_RELEASE")??"0.7.0",
                 trayPid=p.Id,mode="tray-only",lifetime=options.resident?"windows-session":"plugin"
             }),new UTF8Encoding(false));
         } catch(IOException) {}

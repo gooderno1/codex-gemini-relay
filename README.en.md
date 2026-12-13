@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.6.3`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.7.0`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -22,9 +22,9 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 0.6.3 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 0.7.0 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.6.3 release notes](docs/RELEASE-0.6.3.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.7.0 release notes](docs/RELEASE-0.7.0.md).
 
 ### From macOS Terminal or Windows PowerShell
 
@@ -88,6 +88,8 @@ Enabling reception sends the task, available history of **this chat** (including
 On Windows, the local registry stores chat mode, session mappings and replies in `%LOCALAPPDATA%\codex-agy\state.sqlite`. Exiting reception stops future automatic handoffs. Existing records remain on disk. Each task uses the active chat's permissions and approval decisions. In restricted Windows sessions, agy's scoped file interface handles one UTF-8 file of up to 256 KiB per operation. Read-only sessions allow reads.
 
 ## Windows tray, quota card and removal
+
+On Windows x64, version 0.7.0 keeps the tray, card, foreground reader and MCP connections in small native processes. Drawing, dialogs, quota checks and tool calls start workers on demand. Use the repository installer or updater. Running only `codex plugin add` keeps the portable Node entry. Confirm that `native-entry` is `ready` with `node scripts/install.mjs --check --json`. See the [measurement report](docs/MEMORY-0.7.0.md).
 
 On the card, select **吸附** (docked) or **独立** (standalone) to change and save the display mode. On the narrow card, open the menu on **订阅额度**. The gear opens the same window settings as the tray. Both controls work before chat recognition.
 

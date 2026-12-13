@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync, existsSync } from "node:fs";
+import { mkdirSync, existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { homedir } from "node:os";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -89,6 +89,13 @@ export function changeFrontdesk(db, root, thread, active, turn, previous, fullEx
     const saved = frontdeskMode(db,root,thread);
     if (saved.fullExecution !== fullExecution) throw new Error("当前聊天的执行模式已经改变，请重试。");
     db.exec("COMMIT");
+    // Wake the native card without polling the entire WAL on every tool call.
+    if (process.platform === "win32") {
+      try {
+        const file = db.location?.();
+        if (file) writeFileSync(path.join(path.dirname(file),"mode-changed"),"");
+      } catch { /* timed refresh */ }
+    }
     return saved;
   } catch (error) { db.exec("ROLLBACK"); throw error; }
 }

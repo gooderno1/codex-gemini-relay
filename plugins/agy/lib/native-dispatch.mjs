@@ -7,6 +7,8 @@ import { isDeepStrictEqual } from "node:util";
 const tasks = new Map();
 const wait = () => Promise.withResolvers();
 const waiting = new Map();
+// A returned work item may still own an active CLI and an unanswered approval.
+export function hasLiveNativeCalls() { return tasks.size > 0 || waiting.size > 0; }
 // A transport request may finish before the worker does. Its token only reads that call's result.
 function responseChannel(meta, sliceMs, task) {
   const id = randomUUID(), readers = new Set();

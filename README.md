@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.6.3`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.7.0`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -24,9 +24,9 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前账户安装 Codex Gemini Relay 0.6.3。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
+> 帮我在当前账户安装 Codex Gemini Relay 0.7.0。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.6.3 版本说明](docs/RELEASE-0.6.3.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.7.0 版本说明](docs/RELEASE-0.7.0.md)
 
 ### 在 macOS 终端或 Windows PowerShell 安装
 
@@ -91,6 +91,8 @@ if ($LASTEXITCODE -eq 0) { node scripts/update.mjs }
 Windows 上的聊天开关、会话对应关系和回执保存在 `%LOCALAPPDATA%\codex-agy\state.sqlite`。退出接待会停止后续自动转交，已有记录保留在磁盘上。工具沿用当前聊天的权限和审批决定。Windows 受限环境中，agy 的专用文件接口每次处理一个不超过 256 KiB 的 UTF-8 文本文件，只读环境仅可读取。
 
 ## Windows 托盘、额度卡与卸载
+
+从 0.7.0 起，Windows x64 用轻量原生进程保持托盘、额度卡、窗口识别和插件连接。绘制卡片、打开设置、读取额度和执行任务时才启动相应程序。使用仓库安装器或更新器，安装后用 `node scripts/install.mjs --check --json` 确认 `native-entry` 为 `ready`。只执行 `codex plugin add` 会保留通用 Node 入口。详见[内存实测与复测方法](docs/MEMORY-0.7.0.md)。
 
 在额度卡标题行点 **吸附 ⌄** 或 **独立 ⌄** 切换显示方式，选择后自动保存。最窄的摘要卡点 **订阅额度 ⌄**。点 **齿轮** 打开窗口设置，选择图示、运行方式和独立窗口选项，点「保存」应用。未识别聊天时也能用这两个入口。
 

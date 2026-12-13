@@ -13,6 +13,43 @@ const id = "10000000-0000-4000-8000-000000000001";
 const other = "10000000-0000-4000-8000-000000000002";
 const row = { id, cwd:"D:\\work\\demo", title:"本轮验收" };
 const header = {project:"demo", title:row.title};
+test("a restarted card worker requires the same foreground, binding and switch revision", async t=>{
+  const home=mkdtempSync(path.join(tmpdir(),"agy-foreground-"));
+  const previous=process.env.CODEX_AGY_DATA;
+  process.env.CODEX_AGY_DATA=home;
+  const catalog=new DatabaseSync(path.join(home,"state_5.sqlite"));
+  catalog.exec("CREATE TABLE threads(id,cwd,title)");
+  const insert=catalog.prepare("INSERT INTO threads VALUES(?,?,?)");
+  for (const key of [id,other]) insert.run(key,home,row.title);
+  const db=registry(true),root=await rootKey(home);
+  t.after(()=>{
+    catalog.close();db.close();
+    if(previous===undefined) delete process.env.CODEX_AGY_DATA; else process.env.CODEX_AGY_DATA=previous;
+    rmSync(home,{recursive:true,force:true});
+  });
+  const source={titleButton:true,hwnd:1,pid:11,started:99,title:row.title,documentRoute:"/local/"+id};
+  const call=async(prior=null,ok=true,header=source,action="reception")=>{
+    const inspect=cardModes({home,prior:structuredClone(prior),confirm:async()=>ok,checkHooks:async()=>({status:"ready"})});
+    try {
+      const mode=await inspect(header,prior?.token,action);
+      return {mode,binding:inspect.binding()};
+    } finally { inspect.close(); }
+  };
+  const {binding}=await call();
+  assert.ok(binding?.token);
+  assert.equal((await call(binding,false)).mode.available,false);
+  for(const changed of [{hwnd:2},{started:100},{documentRoute:"/local/"+other}])
+    assert.ok((await call(binding,true,{...source,...changed})).mode.stale);
+  assert.equal(frontdeskMode(db,root,id).active,false);
+  assert.equal(frontdeskMode(db,root,other).active,false);
+  const enabled=await call(binding);
+  assert.ok(enabled.mode.active);
+  assert.ok((await call(binding)).mode.stale);
+  const full=await call(enabled.binding,true,source,"fullExecution");
+  assert.ok(full.mode.active && full.mode.fullExecution);
+  assert.equal((await call(full.binding)).mode.active,false);
+});
+
 test("only bind a visible title when project and current route independently agree", () => {
   assert.deepEqual(selectChat(header,[row],[id]),row);
   assert.equal(selectChat(header,[row],[other]),null);

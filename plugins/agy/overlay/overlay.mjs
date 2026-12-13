@@ -14,12 +14,12 @@ import { quotas } from "../lib/quota.mjs";
 import { displayQuota } from "./format.mjs";
 import { cardModes, watchRoutes } from "./chat-mode.mjs";
 import { compareVersions, version } from "../lib/version.mjs";
+import { windowsRuntime, scope as pipeKey } from "../lib/windows.mjs";
 
 const entry = fileURLToPath(import.meta.url);
 const directory = path.dirname(entry);
-const sources = ["QuotaCard.cs", "SourcesPanel.cs", "ChatSurface.cs", "PluginUpdateForm.cs", "HeaderReader.cs", "TrayHost.cs", "DetachedCard.cs", "WindowSettings.cs", "RelayDialog.cs"].map(name => path.join(directory, name));
+const sources = ["QuotaCard.cs", "SourcesPanel.cs", "ChatSurface.cs", "PluginUpdateForm.cs", "HeaderReader.cs", "TrayHost.cs", "DetachedCard.cs", "WindowSettings.cs", "RelayDialog.cs", "NativeView.cs"].map(name => path.join(directory, name));
 const cache = path.join(process.env.LOCALAPPDATA || homedir(), "codex-agy", "overlay");
-const pipeKey = createHash("sha256").update(homedir().toLowerCase()).digest("hex").slice(0, 20);
 const pipe = "\\\\.\\pipe\\codex-agy-quota-" + pipeKey;
 
 let session;
@@ -60,7 +60,13 @@ function request(pipe, action) {
     let reply = "";
     socket.setTimeout(1800, () => socket.destroy(new Error("额度卡响应超时")));
     socket.on("connect", () => socket.write(action + "\n"));
-    socket.on("error", reject);
+    socket.on("error", error => {
+      // A Windows pipe server can disconnect as soon as its reply was read.
+      if (error.code === "EPIPE" && reply) {
+        try { resolve(JSON.parse(reply)); return; } catch { /* incomplete reply */ }
+      }
+      reject(error);
+    });
     socket.on("data", (chunk) => { reply += chunk; });
     socket.on("end", () => {
       try { resolve(JSON.parse(reply)); } catch (e) { reject(e); }
@@ -88,6 +94,8 @@ export async function startOverlay(userSession = false, automatic = false) {
   }
   const exe = await executable();
   const env = environment();
+  const native = await windowsRuntime();
+  await exec(native,["--check"],{env,windowsHide:true,timeout:4000});
   if (existing) {
     await exec(exe,["--self-test"],{env,windowsHide:true,timeout:18000});
     await command("stop");
@@ -96,15 +104,20 @@ export async function startOverlay(userSession = false, automatic = false) {
       try { await command(); } catch { break; }
     }
   }
+  env.CODEX_AGY_CARD_EXE=exe;
+  env.CODEX_AGY_SCOPE=pipeKey;
+  env.CODEX_AGY_PIPE=await sessionPipe();
+  env.CODEX_AGY_HOME=process.env.CODEX_HOME || path.join(homedir(),".codex");
+  env.CODEX_AGY_LOGS=path.join(homedir(),"AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Local/Codex/Logs");
   const args = ["--tray"];
   if (userSession) args.push("--session");
   if (automatic) args.push("--auto");
-  const tray = spawn(exe,args,{cwd:cache,windowsHide:true,detached:true,stdio:"ignore",env});
+  const tray = spawn(native,args,{cwd:cache,windowsHide:true,detached:true,stdio:"ignore",env});
   tray.on("error",()=>{});
   tray.unref();
 }
 
-async function executable() {
+export async function executable() {
   const hash = createHash("sha256");
   for (const source of sources) hash.update(await readFile(source)).update("\0");
   const login = await readFile(path.join(directory,"login.mjs"));
@@ -265,6 +278,7 @@ async function main(action) {
     await exec(await executable(),["--"+action],{env:environment(),windowsHide:true,timeout:30000});
     return;
   }
+  if (action === "auto") { await startOverlay(false,true); return; }
   if (action === "run") { await serve(userSession); return; }
   if (action === "self-test") {
     const output = await exec(await executable(), ["--self-test"], { windowsHide: true, timeout: 15000 });

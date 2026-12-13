@@ -46,6 +46,10 @@ The context fixture defaults to the GnuTLS diagram distributed with Git for Wind
 
 ## Windows tray and standalone window
 
+For 0.7.0 on Windows x64 use PowerShell 7. Rebuild with `./scripts/build-native.ps1` and check the digest in the [memory report](MEMORY-0.7.0.md). Run `node scripts/verify-native.mjs` for isolated plugin registration, actual Codex discovery, 10 stdio connections, cold requests, worker exit and subsequent requests. Run `./scripts/verify-native-card.ps1` to exercise the production native host, disposable window settings, synthetic quota data, Win32 button and menu messages, card recovery and tray shutdown. These fixtures leave the user's chat modes and login preferences intact. The older panel and update fixtures below exercise the shared WinForms implementation.
+
+Use `node scripts/verify-plugin.mjs` for live plugin and quota checks. With the desktop in the foreground and a temporary session tray, run `node scripts/verify-card.mjs local_dev_work/card.json --resets`. Restore the original lifetime when done. Keep quota details, screenshots and real identifiers local.
+
 Use an interactive Windows session. Run `.\scripts\verify-tray.ps1` from the checkout and leave the mouse idle until the fixture closes. It compiles an isolated native executable, redirects its profile and Startup folder, and checks the HWND before each real pointer action. Its independent window uses synthetic quotas and switch handlers. It saves the runtime views W1 (ready), W2 (unrecognized), S1 (settings), T1 (menu) and `tray.json` under `local_dev_work/tray-check`. Keep these outputs local.
 
 For 0.6.3, run the window checks from PowerShell. The first command uses native control events and synthetic update results. The second uses a real pointer on the isolated update window and needs an unlocked desktop. Neither installs a release.

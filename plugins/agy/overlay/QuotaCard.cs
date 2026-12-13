@@ -157,6 +157,7 @@ internal sealed class Owner : IWin32Window {
 // transparent layered window so clicks outside it reach the original host.
 internal sealed class PointerButton : Button {
     private bool pressed,hot;
+    internal void HoverFrame() { hot=true; }
     protected override void OnMouseEnter(EventArgs e) {base.OnMouseEnter(e);hot=true;Invalidate();}
     protected override void OnMouseLeave(EventArgs e) {base.OnMouseLeave(e);hot=false;Invalidate();}
     internal string Token, PressedToken;
@@ -709,6 +710,7 @@ internal sealed partial class QuotaCard : Form {
         Desktop.EnsureAboveOwner(hookButton.Handle, Handle);
     }
     private void ShowTarget(CardHelpButton target) {
+        if(rendering) { parts.Add(target);return; }
         // A newly shown, unpinned owned form can demote the entire owner
         // group. Match the owner before Windows positions the target.
         bool pinned=detached && options.top;
@@ -1122,6 +1124,11 @@ internal sealed partial class QuotaCard : Form {
         var encoding = new UTF8Encoding(false);
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), encoding) { AutoFlush = true });
         Console.SetIn(new StreamReader(Console.OpenStandardInput(), encoding));
+        if (args.Length == 2 && args[0] == "--native-view") {
+            try { NativeView(args[1]); }
+            catch(Exception e){ Console.Error.WriteLine(e.Message);Environment.ExitCode=1; }
+            return;
+        }
         if (args.Length == 1 && args[0] == "--self-test") {
             bool small;
             var client = new Rectangle(0, 0, 2560, 1380);

@@ -7,7 +7,7 @@ import { messageView, status, submit } from "./lib/submit.mjs";
 import { executionRule } from "./lib/workflow.mjs";
 import { startOverlay } from "./overlay/overlay.mjs";
 import { version } from "./lib/version.mjs";
-import { beginNative, cancelAllNative, nativeTask, performNative, waitNative } from "./lib/native-dispatch.mjs";
+import { hasLiveNativeCalls, beginNative, cancelAllNative, nativeTask, performNative, waitNative } from "./lib/native-dispatch.mjs";
 const uri = "ui://codex-agy/main.html",
   mime = "text/html;profile=mcp-app";
 const frontdeskUri = "ui://codex-agy/frontdesk.html";
@@ -219,13 +219,29 @@ async function runFrontdesk(meta, review, observe) {
   }
   return beginNative(meta, (dispatch,signal) => submit(process.cwd(),meta,false,review,dispatch,signal), {observe});
 }
+if (process.argv[2] === "--native-catalog") {
+  const catalog = {};
+  for (const method of ["initialize","tools/list","resources/list","resources/templates/list","ping"])
+    catalog[method] = await dispatch(method,{clientInfo:{name:"probe-catalog"}});
+  process.stdout.write(JSON.stringify(catalog));
+} else serve();
+
+function serve() {
 const lines = createInterface({ input: process.stdin });
 const requests = new Map();
+let received = 0, last = 0;
+if (process.argv[2] === "--stdio-worker") {
+  setInterval(() => {
+    if (received && Date.now() - last >= 450 && !requests.size && !hasLiveNativeCalls())
+      process.stdout.write("idle " + received + "\n");
+  }, 250).unref();
+}
 lines.on("close", () => {
   for (const controller of requests.values()) controller.abort();
   cancelAllNative();
 });
 lines.on("line", async (line) => {
+  received++; last=Date.now();
   let req;
   try {
     req = JSON.parse(line);
@@ -259,3 +275,4 @@ lines.on("line", async (line) => {
     );
   } finally { requests.delete(req.id); }
 });
+}

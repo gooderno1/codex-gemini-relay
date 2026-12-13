@@ -33,11 +33,11 @@ function Read-Card { node --disable-warning=ExperimentalWarning $worker status |
 function Click-Help {
     if ([CardPointer]::GetForegroundWindow() -ne $chatWindow) { throw '前台窗口已变' }
     $byName = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, 'agy 使用说明')
-    foreach ($process in Get-Process -Name 'QuotaCard-*') {
+    foreach ($process in Get-Process -Id $before.cardPid) {
         foreach ($thread in $process.Threads) {
             foreach ($handle in [CardPointer]::Windows($thread.Id)) {
                 $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-                $button = $window.FindFirst('Descendants', $byName)
+                $button = $window.FindFirst('Subtree', $byName)
                 if (!$button -or $button.Current.IsOffscreen) { continue }
                 $rect = $button.Current.BoundingRectangle
                 $point = [System.Drawing.Point]::new([int]($rect.X+$rect.Width/2), [int]($rect.Y+$rect.Height/2))

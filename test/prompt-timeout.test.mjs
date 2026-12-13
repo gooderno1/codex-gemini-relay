@@ -7,7 +7,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { watchSilence, quietPeriod } from "../plugins/agy/lib/prompt-wait.mjs";
-import { beginNative, waitNative, cancelAllNative } from "../plugins/agy/lib/native-dispatch.mjs";
+import { beginNative, waitNative, cancelAllNative, hasLiveNativeCalls } from "../plugins/agy/lib/native-dispatch.mjs";
 import { renewLease } from "../plugins/agy/lib/registry.mjs";
 import { Rpc } from "../plugins/agy/lib/process.mjs";
 
@@ -65,6 +65,7 @@ test("bounded MCP waits keep one operation alive and preserve its reply between 
   let starts=0;
   const done=Promise.withResolvers();
   const first=beginNative(meta,()=>{ starts++; return done.promise; });
+  assert.ok(hasLiveNativeCalls());
   t.mock.timers.tick(60_000);
   const {waitId}=await first;
   assert.ok(waitId);
@@ -77,7 +78,9 @@ test("bounded MCP waits keep one operation alive and preserve its reply between 
   }
   done.resolve({kind:"message",text:"one"});
   await flush();
+  assert.ok(hasLiveNativeCalls(),"keep the worker while its settled reply has not been collected");
   assert.deepEqual(await waitNative(meta,waitId),{kind:"message",text:"one"});
+  assert.equal(hasLiveNativeCalls(),false);
   assert.throws(()=>waitNative(meta,waitId));
   assert.equal(starts,1);
 });

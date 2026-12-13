@@ -180,11 +180,11 @@ function hookFields(hooks) {
     [problems.map(c => c.name + "：" + reasons[c.status]).join("；"),hooks.hint].filter(Boolean).join("。") || null};
 }
 
-export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
+export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, prior = null, confirm,
   home = process.env.CODEX_HOME || path.join(homedir(),".codex")} = {}) {
   const indexFile = path.join(home,"session_index.jsonl");
   const {annotate,primaryRoot} = projectReader(home);
-  let catalog, current, indexStamp, parentColumn;
+  let catalog, current=prior, indexStamp, parentColumn;
   const names = new Map(), byTitle = new Map();
   async function inspect(header, clickedToken, control = "reception", channel) {
     const unknown = (label = "正在识别当前聊天") => { current = null; return { available:false, token:"", label }; };
@@ -271,6 +271,8 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
       failureLabel = "接待状态未能读取";
       const root = await rootKey(row.cwd.replace(/^\\\\\?\\/,""));
       if (channel?.cancelled()) return unknown();
+      if (confirmed && clickedToken && confirm && !await confirm())
+        return unknown("聊天已切换，请重新操作");
       if (confirmed && clickedToken && !direct) {
         // The desktop route may have changed while resolving the project path.
         if (selectChat(header,matches,readRoutes(header))?.id !== confirmed.id) return unknown("聊天已切换，请重新操作");
@@ -294,5 +296,6 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus,
     } catch { return unknown(failureLabel); } finally { db?.close(); }
   }
   inspect.close = () => {catalog?.close();catalog=undefined;current=null;};
+  inspect.binding = () => current;
   return inspect;
 }

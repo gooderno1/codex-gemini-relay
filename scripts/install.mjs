@@ -6,6 +6,7 @@ import { executable, exec, macExecutable } from "../plugins/agy/lib/process.mjs"
 import { subscriptionOnly } from "../plugins/agy/lib/antigravity.mjs";
 import { hookStatus, setupHint } from "../plugins/agy/lib/routing.mjs";
 import { runtimeIssue } from "./runtime.mjs";
+import { nativeStatus } from "./install-native.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const market = "codex-agy-local";
@@ -80,7 +81,7 @@ async function run(binary, args) {
 }
 
 const system = { platform: process.platform, node: process.versions.node,
-  subscription: subscriptionOnly, findTool, fileStatus, run, sameRoot, hookStatus };
+  subscription: subscriptionOnly, findTool, fileStatus, run, sameRoot, hookStatus, nativeStatus };
 
 export async function install(argv, host = system) {
   const steps = [];
@@ -138,10 +139,13 @@ export async function install(argv, host = system) {
     else add("desktop", entries.every(s => s === "ready") ? "ready" : "needed");
   } catch { add("desktop", "blocked", "DESKTOP_UNREADABLE", "Check access to the Codex prompts and agy skill files."); }
 
+  const native = host.platform==="win32" && host.nativeStatus;
+  if (native) add("native-entry",state?.plugin==="ready"?await host.nativeStatus():"needed");
   if (checking) return done();
   const actions = [];
   if (state?.market === "missing") actions.push(["register-marketplace", bin.codex, ["plugin", "marketplace", "add", root]]);
   if (state?.plugin !== "ready" || state?.market !== "ready") actions.push(["install-plugin", bin.codex, ["plugin", "add", plugin, "--json"]]);
+  if (native) actions.push(["configure-native", process.execPath, ["scripts/install-native.mjs"]]);
   if (entries?.some(s => s !== "ready")) actions.push(["install-desktop", process.execPath, [desktop]]);
   if (argv.includes("--with-startup")) actions.push(["configure-startup", "powershell.exe", ["-NoProfile", "-NonInteractive", "-File", "scripts/card-startup.ps1"]]);
   if (!argv.includes("--skip-verify")) actions.push(["verify-tests", process.execPath, ["--test", "test/*.test.mjs"]]);
