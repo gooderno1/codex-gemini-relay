@@ -1,4 +1,5 @@
 # Test the production Win32 host, with disposable settings, profile and synthetic quotas.
+param([switch]$CodexChat)
 $ErrorActionPreference='Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $lab=Join-Path ([IO.Path]::GetTempPath()) ('relay-window-'+[guid]::NewGuid().ToString('N'))
@@ -13,13 +14,21 @@ $exe=Join-Path $lab (Split-Path -Leaf $view)
 $entry=Join-Path $lab 'overlay.mjs'
 @'
 import {createInterface} from "node:readline";
-for await (const line of createInterface({input:process.stdin})) {
-  const msg=JSON.parse(line);
-  console.log(JSON.stringify(msg.kind==="quota"?
-    {checked:"2026-01-01T00:00:00.000Z",groups:["agy","Codex"].map(name=>({name,rows:[{label:"fixture",value:75}]}))}:
-    {mode:{available:false,newChat:true,label:"测试中"}}));
-  break;
-}
+const input=createInterface({input:process.stdin});
+const lines=input[Symbol.asyncIterator]();
+const msg=JSON.parse((await lines.next()).value);
+if(msg.kind==="quota"){
+  console.log(JSON.stringify({checked:"2026-01-01T00:00:00.000Z",groups:["agy","Codex"].map(name=>({name,rows:[{label:"fixture",value:75}]}))}));
+}else if(msg.header?.title){
+  // Only the real reader supplies a header. Test clicks never touch a registry.
+  let active=false;
+  if(msg.token==="fixture" && msg.control==="reception"){
+    console.log('{"confirm":true}');
+    active=JSON.parse((await lines.next()).value).ok===true;
+  }
+  console.log(JSON.stringify({mode:{available:true,active,hookState:"ready"},prior:{token:"fixture"}}));
+}else console.log(JSON.stringify({mode:{available:false,newChat:true,label:"测试中"}}));
+input.close();
 '@ | Set-Content -LiteralPath (Join-Path $lab 'native-data.mjs') -Encoding utf8NoBOM
 Add-Type -TypeDefinition @'
 using System;
@@ -29,17 +38,28 @@ using System.Text;
 public static class RelayTestWindow {
   delegate bool EnumProc(IntPtr h, IntPtr data);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb,IntPtr extra);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent,EnumProc cb,IntPtr extra);
   [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h,out int id);
   [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder b,int len);
   [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder b,int len);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h,out Rect rect);
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref Point point);
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+  [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
+  struct Point {public int x,y;}
+  struct Rect {public int x,y,right,bottom;}
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,int msg,IntPtr w,IntPtr l);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h,IntPtr z,int x,int y,int w,int height,uint flags);
   public static IntPtr Find(int process,string title,string type) {
     IntPtr result=IntPtr.Zero;
     EnumWindows(delegate(IntPtr h,IntPtr data){
       int id;GetWindowThreadProcessId(h,out id);
-      if(id!=process||!IsWindowVisible(h))return true;
+      if(id!=process||(!IsWindowVisible(h)&&type!="CodexGeminiRelayTray"))return true;
       var b=new StringBuilder(300);var c=new StringBuilder(300);
       GetWindowText(h,b,b.Capacity);GetClassName(h,c,c.Capacity);
       if((title==""||b.ToString().Contains(title))&&c.ToString().StartsWith(type,StringComparison.OrdinalIgnoreCase)){
@@ -48,6 +68,35 @@ public static class RelayTestWindow {
       return true;
     },IntPtr.Zero);
     return result;
+  }
+  public static void ClickBody(IntPtr h) {
+    Rect r;Point saved;
+    if(h==IntPtr.Zero||IsIconic(h)||!GetClientRect(h,out r)||!GetCursorPos(out saved))throw new Exception("No card");
+    Point p=new Point{x=r.right/2,y=r.bottom-20};
+    if(!ClientToScreen(h,ref p)||WindowFromPoint(p)!=h)throw new Exception("Standalone card is covered");
+    try {
+      if(!SetCursorPos(p.x,p.y)||WindowFromPoint(p)!=h)throw new Exception("Pointer target changed");
+      mouse_event(2,0,0,0,UIntPtr.Zero);
+      mouse_event(4,0,0,0,UIntPtr.Zero);
+    } finally {SetCursorPos(saved.x,saved.y);}
+    for(int i=0;i<25&&GetForegroundWindow()!=h;i++)System.Threading.Thread.Sleep(20);
+    if(GetForegroundWindow()!=h)throw new Exception("Card did not take focus");
+  }
+  public static void ChooseDock(IntPtr menu,bool tray) {
+    Rect r;
+    if(!GetClientRect(menu,out r))throw new Exception("Missing menu");
+    var point=(IntPtr)(r.right/2+65536*(r.bottom/(tray?2:4)));
+    foreach(int m in new[]{512,513,514})PostMessage(menu,m,(IntPtr)(m==513?1:0),point);
+  }
+  public static void ClickChild(IntPtr dialog,string text) {
+    IntPtr result=IntPtr.Zero;
+    EnumChildWindows(dialog,delegate(IntPtr h,IntPtr data){
+      var b=new StringBuilder(100);
+      GetWindowText(h,b,b.Capacity);
+      if(b.ToString()==text && IsWindowVisible(h)){result=h;return false;}
+      return true;
+    },IntPtr.Zero);
+    if(result==IntPtr.Zero||!PostMessage(result,0xF5,IntPtr.Zero,IntPtr.Zero))throw new Exception("Missing "+text);
   }
 }
 '@
@@ -83,7 +132,56 @@ function Invoke-CardButton([string]$name) {
   $h=[RelayTestWindow]::Find($card.Id,$name,'Button')
   if($h -eq [IntPtr]::Zero -or ![RelayTestWindow]::PostMessage($h,0xF5,0,0)){throw "Button missing $name"}
 }
+function Find-FixtureView([string]$title='') {
+  for($i=0;$i -lt 50;$i++){
+    foreach($child in Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue){
+      if($child.Path -ne $exe){continue}
+      $handle=[RelayTestWindow]::Find($child.Id,$title,'WindowsForms')
+      if($handle -ne [IntPtr]::Zero){return $handle}
+    }
+    Start-Sleep -Milliseconds 75
+  }
+  throw "Missing test view $title"
+}
+function Wait-Docked {
+  $null=Wait-CardState 'returned to foreground chat' {param($s)
+    !$s.detached -and $s.modeAvailable -and $s.foregroundMatches -and $s.ownerMatches -and $s.aboveOwner -and $s.clickThrough
+  }
+}
+function Test-DetachedFocus {
+  $card.StandardInput.WriteLine('detach')
+  $null=Wait-CardState 'unpinned standalone above Codex' {param($s)
+    $s.detached -and $s.modeAvailable -and $s.foregroundMatches -and $s.aboveOwner -and !$s.ownerMatches -and !$s.systemTopmost
+  }
+  $h=[RelayTestWindow]::Find($card.Id,'Codex Gemini Relay','CodexAgyQuota')
+  [RelayTestWindow]::ClickBody($h)
+  # Wait through the next scan and heartbeat, not just the initial stale frame.
+  Start-Sleep -Milliseconds 950
+  $null=Wait-CardState 'standalone keeps chat while active' {param($s)
+    $s.detached -and !$s.foregroundMatches -and $s.modeAvailable -and !$s.modeReadOnly -and $s.fullExecutionVisible
+  }
+  if([RelayTestWindow]::Find($card.Id,'本聊天由 agy 接待','Button') -eq [IntPtr]::Zero){throw 'lost chat after focus'}
+}
 try {
+  if($CodexChat) {
+    $card.StandardInput.WriteLine('{"resident":false,"top":false,"remember":true,"detached":false,"width":302}')
+    Wait-Docked
+    Test-DetachedFocus
+    Invoke-CardButton '本聊天由 agy 接待'
+    $null=Wait-CardState 'fixture switch rechecks foreground and header' {param($s) $s.modeActive -and $s.foregroundMatches}
+    [RelayTestWindow]::ClickBody([RelayTestWindow]::Find($card.Id,'Codex Gemini Relay','CodexAgyQuota'))
+    Invoke-CardButton '显示方式'
+    [RelayTestWindow]::ChooseDock((Find-FixtureView),$false)
+    Wait-Docked
+    Test-DetachedFocus
+    Invoke-CardButton '窗口设置'
+    $dialog=Find-FixtureView '窗口设置'
+    $null=Wait-CardState 'background chat stays identified and read only' {param($s) $s.modeAvailable -and $s.modeReadOnly}
+    [RelayTestWindow]::ClickChild($dialog,'吸附在 Codex 内')
+    [RelayTestWindow]::ClickChild($dialog,'保存')
+    Wait-Docked
+    if((Get-Content -Raw -LiteralPath (Join-Path $lab 'window.json')|ConvertFrom-Json).detached){throw 'settings did not persist docking'}
+  }
   $card.StandardInput.WriteLine('{"resident":false,"top":true,"remember":true,"detached":true,"width":302}')
   $initial=Wait-CardState "standalone, topmost, data" {param($s) $s.detached -and $s.systemTopmost -and $s.paintedAt -and $s.settingsVisible}
   Invoke-CardButton 'agy 使用说明'
@@ -91,6 +189,10 @@ try {
   Invoke-CardButton 'agy 使用说明'
   $null=Wait-CardState 'help closes' {param($s) !$s.helpOpen -and $s.displayVisible}
   $h=[RelayTestWindow]::Find($card.Id,'Codex Gemini Relay','CodexAgyQuota')
+  if(![RelayTestWindow]::PostMessage($h,0x112,0xF020,0)){throw 'cannot minimize'}
+  $null=Wait-CardState 'explicit minimize' {param($s) $s.reason -eq 'minimized' -and !$s.nativeVisible}
+  $card.StandardInput.WriteLine('open')
+  $null=Wait-CardState 'restore minimized card' {param($s) $s.detached -and $s.nativeVisible -and $s.settingsVisible}
   if($h -eq [IntPtr]::Zero -or ![RelayTestWindow]::SetWindowPos($h,0,180,205,0,0,21)){throw 'cannot move'}
   Start-Sleep -Milliseconds 1200
   $saved=Get-Content -LiteralPath (Join-Path $lab 'window.json') -Raw|ConvertFrom-Json
@@ -160,6 +262,18 @@ try {
   $after=Wait-TrayCard $first.cardPid
   Write-Host 'Passed tray recovery after isolated card failure'
   if($after.lifetime -ne 'windows-session'){throw 'wrong lifetime'}
+  if($CodexChat){
+    $hwnd=[RelayTestWindow]::Find($tray.Id,'','CodexGeminiRelayTray')
+    if(!$hwnd -or ![RelayTestWindow]::PostMessage($hwnd,0x8004,1,0x205)){throw 'cannot open tray menu'}
+    [RelayTestWindow]::ChooseDock((Find-FixtureView),$true)
+    for($i=0;$i -lt 40;$i++){
+      Start-Sleep -Milliseconds 200
+      $s=Read-FixtureTray
+      if(!$s.detached -and $s.foregroundMatches -and $s.ownerMatches -and $s.modeAvailable){break}
+    }
+    if($i -eq 40){throw 'tray did not restore the docked card'}
+    Write-Host 'Passed return to Codex via tray menu'
+  }
 } finally {
   if(!$tray.HasExited){
     try{$null=Read-FixtureTray 'stop'}finally{if(!$tray.WaitForExit(5000)){$tray.Kill();throw 'tray did not stop'}}

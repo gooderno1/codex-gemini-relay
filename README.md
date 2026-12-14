@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.7.0`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.7.1`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -24,9 +24,9 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前账户安装 Codex Gemini Relay 0.7.0。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
+> 帮我在当前账户安装 Codex Gemini Relay 0.7.1。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.7.0 版本说明](docs/RELEASE-0.7.0.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.7.1 版本说明](docs/RELEASE-0.7.1.md)
 
 ### 在 macOS 终端或 Windows PowerShell 安装
 
@@ -96,6 +96,8 @@ Windows 上的聊天开关、会话对应关系和回执保存在 `%LOCALAPPDATA
 
 在额度卡标题行点 **吸附 ⌄** 或 **独立 ⌄** 切换显示方式，选择后自动保存。最窄的摘要卡点 **订阅额度 ⌄**。点 **齿轮** 打开窗口设置，选择图示、运行方式和独立窗口选项，点「保存」应用。未识别聊天时也能用这两个入口。
 
+独立卡默认显示在当前 Codex 窗口上方。想让它也盖在其他应用上方，可在窗口设置中打开「窗口置顶」。要切回吸附，点 **独立 ⌄ → 吸附在 Codex 内**。如果打开了右侧栏或图片预览，请先收起它。
+
 打开 Codex 桌面端并加载插件后，在任务栏右下角或 **∧** 中找到 **Codex Gemini Relay · 订阅额度**。组件运行时保留一个托盘图标。左键查看额度，右键打开菜单。
 
 | 右键菜单 | 使用方法 |
@@ -109,7 +111,7 @@ Windows 上的聊天开关、会话对应关系和回执保存在 `%LOCALAPPDATA
 
 选择**登录后常驻**可在登录 Windows 后启动托盘，即使未打开 Codex 也能看额度、检查更新。旧版已启用的受管登录项会自动迁移。若 Codex 改版导致插件没有加载且托盘也未启动，可从原安装目录双击 `Update.cmd`。
 
-两种显示方式都只操作当前可确认的 Codex 聊天。先回到目标聊天，再直接点击开关。切换时优先核对前台窗口、标题与本地聊天标识，项目 Hooks 单独检查。没有足够信息时隐藏或禁用开关，额度和更新仍可用。
+点进独立卡后，卡片会继续读取刚才的 Codex 聊天。切到其他应用时，已识别聊天的开关变为只读。打开了多个 Codex 窗口时，先切到目标聊天。点开关时会再次核对前台窗口、标题和本地聊天标识，项目 Hooks 单独检查。没有足够信息时隐藏或禁用开关，额度和更新仍可用。
 
 也可用 `npm run quota:card -- start --session` 临时启动，或运行 `.\scripts\card-startup.ps1` 登记登录启动。卸载前，在已接待的聊天发送 `/agyoff`，然后从仓库根目录依次执行以下命令。
 

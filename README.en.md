@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.7.0`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.7.1`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -22,9 +22,9 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 0.7.0 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 0.7.1 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.7.0 release notes](docs/RELEASE-0.7.0.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.7.1 release notes](docs/RELEASE-0.7.1.md).
 
 ### From macOS Terminal or Windows PowerShell
 
@@ -93,6 +93,8 @@ On Windows x64, version 0.7.0 keeps the tray, card, foreground reader and MCP co
 
 On the card, select **吸附** (docked) or **独立** (standalone) to change and save the display mode. On the narrow card, open the menu on **订阅额度**. The gear opens the same window settings as the tray. Both controls work before chat recognition.
 
+The standalone card stays above the active Codex window. Turn on **窗口置顶** in settings to keep it above other apps as well. To dock again, choose **独立 → 吸附在 Codex 内**. Close the right sidebar or image preview first.
+
 Once the desktop plugin loads, find **Codex Gemini Relay · 订阅额度** in the Windows notification area or its **∧** menu. The tray icon stays registered while the component runs. Left-click to view quotas. Right-click for the following actions.
 
 | Menu command | Action |
@@ -106,7 +108,7 @@ New installations dock the card and follow Codex by default. The docked card hid
 
 Choose **登录后常驻** to start at Windows sign-in and keep quotas and updates available without Codex. Existing managed sign-in shortcuts migrate automatically. If a desktop change prevents the plugin from loading and the tray is unavailable, run `Update.cmd` from the original checkout.
 
-Both displays use the foreground Codex chat. Return to the chat before clicking a switch. The card prioritizes the current window and local chat identity and checks project hooks separately. It hides or disables the switches when the chat cannot be verified.
+The standalone card continues reading the selected chat while the card has focus. When another app has focus, the switches are read-only. With multiple Codex windows, bring the intended chat forward first. A switch click rechecks the foreground window, title and local chat identity. Project hooks are checked separately. The card hides or disables switches when it cannot verify the chat.
 
 For a one-off session, run `npm run quota:card -- start --session`. To register sign-in startup from PowerShell, run `.\scripts\card-startup.ps1`. To uninstall, exit participating chats with `/agyoff` and run these commands from the checkout.
 

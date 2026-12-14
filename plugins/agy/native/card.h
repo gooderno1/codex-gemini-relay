@@ -10,7 +10,10 @@ struct Card {
     S previousState, requested, reason = "starting";
     bool fetching = false, reading = false, clicking = false, painting = false, help = false, settings = false,
          menu = false;
-    bool dockPending = false, showAfter = false, saveInFlight = false, checkingDock = false;
+    bool showAfter = false, saveInFlight = false, checkingDock = false;
+    function<void(S)> dockReply;
+    unsigned dockAttempt = 0;
+    S dockError, rejectedLayout;
     unsigned epoch = 0, theme = 0;
     atomic<DWORD> settingsId{0};
     ULONGLONG refresh = 0, probe = 0, saveAt = 0, dockUntil = 0, lastReport = 0, readAt = 0, redrawAt = 0;
@@ -71,11 +74,79 @@ struct Card {
             }
         }).detach();
     }
-    void readScan(const S& next) {
-        readAt = GetTickCount64();
-        auto h = (HWND)(INT_PTR)_strtoi64(get(next, "host").c_str(), nullptr, 10);
-        if (h && h != GetForegroundWindow())
+    void beginDock(function<void(S)> reply) {
+        dockReply = move(reply);
+        dockAttempt++;
+        rejectedLayout.clear();
+        dockUntil = GetTickCount64() + 4500;
+        dockError = "请先切回要吸附的 Codex 聊天，再选择吸附";
+        sensor.detached = true;
+        sensor.wake = true;
+    }
+    void finishDock(const S& error) {
+        auto reply = move(dockReply);
+        dockReply = nullptr;
+        rejectedLayout.clear();
+        sensor.detached = window.separate && !window.tucked;
+        if (error.empty() && GetForegroundWindow() != host)
+            SetForegroundWindow(host);
+        reply(error);
+    }
+    // Probe and render with the same panel coordinates and actual row counts.
+    S layoutRequest(RECT area, int dpi, bool detached, const S& displayMode) const {
+        auto pane = detached ? "null" : get(scan, "panel", "null");
+        if (pane != "null") {
+            auto bounds = rect(pane);
+            OffsetRect(&bounds, -area.left, -area.top);
+            pane = box(bounds);
+        }
+        OffsetRect(&area, -area.left, -area.top);
+        return "{\"dpi\":" + num(dpi) + ",\"area\":" + box(area) + ",\"panel\":" + pane +
+               ",\"data\":" + data + ",\"mode\":" + displayMode;
+    }
+    void checkDock(HWND h) {
+        if (!dockReply || checkingDock || saveInFlight)
             return;
+        auto view = text(scan, "view");
+        if (!h || view != "chat") {
+            rejectedLayout.clear();
+            dockError = view == "right-panel" ? "请收起 Codex 右侧栏后重试吸附" :
+                        view == "image-preview" ? "请关闭图片预览后重试吸附" :
+                                                  "请先切回要吸附的 Codex 聊天，再选择吸附";
+            return;
+        }
+        auto area = client(h);
+        auto dpi = (int)GetDpiForWindow(h);
+        auto request = layoutRequest(area, dpi, false, mode) + "}";
+        if (request == rejectedLayout)
+            return;
+        dockError = "Codex 聊天窗口空间不足，请放大后重试吸附";
+        if (!dpi || width(area) <= 0 || height(area) <= 0)
+            return;
+        checkingDock = true;
+        thread([this, h, request, attempt = dockAttempt] {
+            Frame f;
+            bool ok = f.make(request);
+            post(dispatcher, [this, h, ok, empty = f.empty, attempt, request] {
+                checkingDock = false;
+                if (!dockReply || attempt != dockAttempt || h != host || !Identity::current(h, true) ||
+                    text(scan, "view") != "chat" || saveInFlight ||
+                    request != layoutRequest(client(h), GetDpiForWindow(h), false, mode) + "}")
+                    return;
+                if (!ok)
+                    finishDock("未能检查吸附位置，请重试");
+                else if (empty)
+                    rejectedLayout = request;
+                else
+                    finishDock("");
+            });
+        }).detach();
+    }
+    void readScan(const S& next) {
+        auto h = (HWND)(INT_PTR)_strtoi64(get(next, "host").c_str(), nullptr, 10);
+        if (h && !Identity::current(h, window.separate))
+            return;
+        readAt = GetTickCount64();
         if (h != host) {
             reset();
             lastPanel = {};
@@ -111,34 +182,7 @@ struct Card {
             scan = setField(scan, "panel", box(lastPanel));
         if (!window.tucked && !help && GetTickCount64() >= probe)
             refreshMode();
-        if (dockPending && h && text(scan, "view") == "chat") {
-            auto area = client(h);
-            auto dpi = (int)GetDpiForWindow(h);
-            if (!checkingDock && width(area) >= px(188, dpi) && height(area) >= px(226, dpi)) {
-                auto pane = get(scan, "panel", "null");
-                if (pane != "null") {
-                    auto bounds = rect(pane);
-                    OffsetRect(&bounds, -area.left, -area.top);
-                    pane = box(bounds);
-                }
-                OffsetRect(&area, -area.left, -area.top);
-                auto request = "{\"dpi\":" + num(dpi) + ",\"area\":" + box(area) + ",\"panel\":" + pane +
-                               ",\"data\":" + data + ",\"mode\":" + mode + "}";
-                checkingDock = true;
-                thread([this, h, request] {
-                    Frame f;
-                    bool ok = f.make(request) && !f.empty;
-                    post(dispatcher, [this, h, ok] {
-                        checkingDock = false;
-                        if (ok && dockPending && h == host && h == GetForegroundWindow() &&
-                            text(scan, "view") == "chat") {
-                            dockPending = false;
-                            choose(false);
-                        }
-                    });
-                }).detach();
-            }
-        }
+        checkDock(h);
     }
     void refreshData() {
         if (fetching || GetTickCount64() < refresh)
@@ -195,9 +239,9 @@ struct Card {
             restore();
         if (det && open && IsIconic(window.card))
             ShowWindow(window.card, SW_RESTORE);
-        if (det && open)
-            showAfter = true;
+        showAfter = det && open;
         emit("{\"options\":" + options + "}");
+        sensor.detached = det && !window.tucked;
         sensor.wake = true;
     }
     void savePosition() {
@@ -248,22 +292,28 @@ struct Card {
             }
             return;
         }
-        if (dockPending) {
+        if (dockReply) {
             showAfterSettings = true;
             return;
         }
         settings = true;
         auto request = "{\"settings\":" + options + ",\"detached\":" + flag(window.separate) + "}\n";
         thread([this, request] {
-            Child p;
+            auto p = make_shared<Child>();
             S result;
-            if (p.start({visual(), L"--native-view", L"settings"}, false)) {
-                settingsId = p.id;
-                AllowSetForegroundWindow(p.id);
-                sendBytes(p.in, request);
-                p.in.reset();
-                eachLine(p.out, [&](const S& line) {
-                    result = line;
+            if (p->start({visual(), L"--native-view", L"settings"}, false)) {
+                settingsId = p->id;
+                AllowSetForegroundWindow(p->id);
+                sendBytes(p->in, request);
+                eachLine(p->out, [&](const S& line) {
+                    if (line == "dock") {
+                        post(dispatcher, [this, p] {
+                            beginDock([p](const S& error) {
+                                sendBytes(p->in, (error.empty() ? "ok" : error) + "\n");
+                            });
+                        });
+                    } else
+                        result = line;
                     return true;
                 });
             }
@@ -292,6 +342,7 @@ struct Card {
         if (op == "close") {
             savePosition();
             window.tucked = true;
+            sensor.detached = false;
             window.hide();
             reset();
             if (window.preview)
@@ -318,16 +369,19 @@ struct Card {
             return;
         }
         if (op == "dock" || op == "detach") {
-            if (dockPending || (!window.preview && window.separate == (op == "detach")))
+            if (dockReply || (!window.preview && window.separate == (op == "detach")))
                 return;
             if (settings) {
                 preferences();
                 return;
             }
             if (op == "dock" && window.separate) {
-                dockPending = true;
-                dockUntil = GetTickCount64() + 3300;
-                sensor.wake = true;
+                beginDock([this](const S& error) {
+                    if (error.empty())
+                        choose(false);
+                    else
+                        warn(error);
+                });
                 return;
             }
             choose(op == "detach");
@@ -349,8 +403,16 @@ struct Card {
             return;
         }
         if (op == "reception" || op == "fullExecution") {
-            if (host && host == GetForegroundWindow() && get(window.drawing.request, "mode") == mode)
+            if (!host || get(window.drawing.request, "mode") != mode)
+                return;
+            // A background scan is useful for display only. A click from our
+            // own active card must return focus before both fresh write checks.
+            if (window.separate && GetForegroundWindow() == window.card && Identity::current(host, true))
+                SetForegroundWindow(host);
+            if (host == GetForegroundWindow())
                 refreshMode(op);
+            else
+                warn("请先切回目标 Codex 聊天，再操作开关");
         }
     }
 
@@ -358,14 +420,15 @@ struct Card {
         auto now = GetTickCount64();
         auto& w = window;
         auto view = text(scan, "view");
-        bool focus = host && host == GetForegroundWindow() && IsWindowVisible(host) && !IsIconic(host);
-        if (!focus && host) {
+        if (host && (!Identity::current(host, w.separate) || now - readAt > 3200)) {
             reset();
             host = nullptr;
             sensor.wake = true;
             if (w.separate)
                 mode = "{\"label\":\"打开 Codex 聊天后检查\"}";
         }
+        HWND fg = GetForegroundWindow();
+        bool focus = host && host == fg;
         if (w.tucked || IsIconic(w.card)) {
             reason = w.tucked ? "tray" : "minimized";
             return;
@@ -387,17 +450,13 @@ struct Card {
             return;
         }
         w.dpi = dpi;
-        auto panel = w.separate ? "null" : get(scan, "panel", "null");
-        auto size = area;
-        OffsetRect(&size, -area.left, -area.top);
-        if (panel != "null") {
-            auto p = rect(panel);
-            OffsetRect(&p, -area.left, -area.top);
-            panel = box(p);
-        }
         refreshData();
-        S request = "{\"dpi\":" + num(dpi) + ",\"area\":" + box(size) + ",\"panel\":" + panel +
-                    ",\"data\":" + data + ",\"mode\":" + mode + ",\"theme\":" + num(theme) +
+        S displayMode = mode;
+        if (w.separate && !focus && fg != w.card && yes(mode, "available")) {
+            displayMode = setField(displayMode, "readOnly", "true");
+            displayMode = setField(displayMode, "background", "true");
+        }
+        S request = layoutRequest(area, dpi, w.separate, displayMode) + ",\"theme\":" + num(theme) +
                     ",\"settings\":{\"top\":" + flag(w.top) + "},\"help\":" + flag(help) +
                     ",\"detached\":" + flag(w.separate) + ",\"preview\":" + flag(w.preview) +
                     ",\"width\":" + num(w.logical) + ",\"scroll\":" + num(w.scroll) + "}";
@@ -439,8 +498,10 @@ struct Card {
         if (showAfter && w.separate) {
             showAfter = false;
             if (!focus) {
-                BringWindowToTop(w.card);
-                SetForegroundWindow(w.card);
+                // The first detached frame can precede the first reader reply.
+                SetWindowPos(w.card, HWND_TOP, 0, 0, 0, 0, pin | SWP_NOMOVE | SWP_NOSIZE);
+                if (fg && !Identity{}.load(fg))
+                    SetForegroundWindow(w.card);
             }
         }
         reason = "";
@@ -494,11 +555,9 @@ struct Card {
     }
     void tick() {
         auto now = GetTickCount64();
-        if (dockPending && now > dockUntil) {
-            dockPending = false;
-            warn("暂时无法吸附，请打开 Codex 聊天后重试");
-        }
-        if (!dockPending && showAfterSettings) {
+        if (dockReply && now > dockUntil)
+            finishDock(dockError);
+        if (!dockReply && showAfterSettings) {
             showAfterSettings = false;
             preferences();
         }

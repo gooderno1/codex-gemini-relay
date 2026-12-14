@@ -20,7 +20,7 @@ try {
     return
   }
   # MCP connections never use the card's graphics, COM or automation libraries.
-  $lazy='user32','shell32','gdi32','ole32','oleaut32','comctl32','gdiplus' | ForEach-Object {"/DELAYLOAD:$_.dll"}
-  & $cc /nologo /EHsc /std:c++17 /utf-8 /O2 /W4 /MT /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 /Brepro @includes "/Fo$outDir\relay.obj" relay.cpp /link /Brepro /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF /OUT:relay-x64.exe @libs @lazy delayimp.lib kernel32.lib shell32.lib user32.lib gdi32.lib ole32.lib oleaut32.lib uuid.lib uiautomationcore.lib comctl32.lib gdiplus.lib
+  $lazy='user32','shell32','gdi32','ole32','oleaut32','comctl32','gdiplus','dwmapi' | ForEach-Object {"/DELAYLOAD:$_.dll"}
+  & $cc /nologo /EHsc /std:c++17 /utf-8 /O2 /W4 /MT /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0A00 /Brepro @includes "/Fo$outDir\relay.obj" relay.cpp /link /Brepro /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF /OUT:relay-x64.exe @libs @lazy delayimp.lib kernel32.lib shell32.lib user32.lib gdi32.lib ole32.lib oleaut32.lib uuid.lib uiautomationcore.lib comctl32.lib gdiplus.lib dwmapi.lib
   if($LASTEXITCODE){throw "Windows relay build failed"}
 } finally {Pop-Location}

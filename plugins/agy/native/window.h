@@ -79,7 +79,9 @@ inline void moveWindow(HWND h, RECT r, HWND base, bool top, bool owned) {
         SetWindowPos(h, top ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, pin | SWP_NOMOVE | SWP_NOSIZE);
     if (hidden || pos)
         SetWindowPos(h, nullptr, r.left, r.top, width(r), height(r), pin | SWP_NOZORDER | SWP_SHOWWINDOW);
-    if (owned && base && !above(h, base)) {
+    // Keep a normal standalone window above the active Codex window without
+    // assigning an owner (which would also minimize it) or pinning it globally.
+    if (base && !above(h, base) && (top || !(GetWindowLongPtrW(base, GWL_EXSTYLE) & WS_EX_TOPMOST))) {
         HWND previous = GetWindow(base, GW_HWNDPREV);
         if (previous && (GetWindowLongPtrW(previous, GWL_EXSTYLE) & WS_EX_TOPMOST) && !top)
             previous = HWND_TOP;
@@ -260,7 +262,8 @@ struct Window {
         RECT r = drawing.bounds;
         OffsetRect(&r, origin.x, origin.y);
         bool pinned = separate ? top : !!(GetWindowLongPtrW(parent, GWL_EXSTYLE) & WS_EX_TOPMOST);
-        moveWindow(card, r, parent, pinned, !separate);
+        HWND anchor = !separate || parent == GetForegroundWindow() ? parent : nullptr;
+        moveWindow(card, r, anchor, pinned, !separate);
         for (auto& b : drawing.buttons) {
             RECT p = b.box;
             OffsetRect(&p, r.left, r.top);

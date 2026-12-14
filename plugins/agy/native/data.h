@@ -98,7 +98,7 @@ struct Sensor {
     mutex guard;
     shared_ptr<Child> current;
     atomic<ULONGLONG> started{0};
-    atomic<bool> wake{false};
+    atomic<bool> wake{false}, detached{false};
     function<void(const S&)> receive;
     void watch() {
         for (;;) {
@@ -112,7 +112,7 @@ struct Sensor {
                 current = child;
             }
             started = GetTickCount64();
-            sendBytes(child->in, "scan\n");
+            sendBytes(child->in, detached ? "detached\n" : "scan\n");
             eachLine(child->out, [&](const S& line) {
                 started = 0;
                 post(dest, [this, line] { receive(line); });
@@ -120,7 +120,7 @@ struct Sensor {
                 for (int i = 0; i < n && !wake.exchange(false); i++)
                     Sleep(45);
                 started = GetTickCount64();
-                return sendBytes(child->in, "scan\n");
+                return sendBytes(child->in, detached ? "detached\n" : "scan\n");
             });
             started = 0;
             child->in.reset();

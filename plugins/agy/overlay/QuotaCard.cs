@@ -134,6 +134,7 @@ public class CardMode {
     public HookCheck[] checks {get;set;}
     public bool available {get;set;}
     public bool readOnly {get;set;}
+    public bool background {get;set;}
     public bool active {get;set;}
     public bool fullExecution {get;set;}
     public string token {get;set;}
@@ -658,7 +659,8 @@ internal sealed partial class QuotaCard : Form {
         target.Button.Dark = dark;
         target.Button.Text = text;
         target.Button.AccessibleDescription = cardMode.hint == null ? text : text + "。" + cardMode.hint;
-        string hint = cardMode.readOnly ? "按前台标题匹配。确认聊天标识后可在此切换，或在当前聊天使用 /agy。" : cardMode.hint;
+        string hint = cardMode.background ? "请先切回目标 Codex 聊天，再操作开关。" :
+            cardMode.readOnly ? "按前台标题匹配。确认聊天标识后可在此切换，或在当前聊天使用 /agy。" : cardMode.hint;
         if (target.Hint.GetToolTip(target.Button) != (hint ?? "")) target.Hint.SetToolTip(target.Button, hint);
         target.Button.BackColor = Surface;
         target.Button.ForeColor = Ink;

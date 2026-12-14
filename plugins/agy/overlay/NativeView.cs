@@ -6,9 +6,7 @@ using System.Drawing.Imaging;
 using System.Windows.Forms;
 using System.Web.Script.Serialization;
 using System.Runtime.InteropServices;
-using System.Diagnostics;
 using System.Collections.Generic;
-using System.Threading;
 
 // Layout and paint with exactly the same controls used by the WinForms card.
 // The native window retains only pixels and accessible hit targets between changes.
@@ -143,22 +141,6 @@ internal sealed partial class QuotaCard {
             Console.WriteLine(action);
         }
     }
-    private static bool CanReturnToHost() {
-        using(var monitor=new SourcesPanelMonitor()){
-            var watch=Stopwatch.StartNew();
-            while(watch.ElapsedMilliseconds<3100){
-                var host=Desktop.ForegroundHost();
-                if(host!=IntPtr.Zero){
-                    var area=Desktop.ClientArea(host);int dpi=(int)Desktop.GetDpiForWindow(host);
-                    string anchor;ChatSurface view;bool small;
-                    var box=monitor.Read(host,area,dpi,out anchor,out view);
-                    if(dpi>0&&view==ChatSurface.Conversation&&anchor!="pending"&&!Place(area,dpi,2,5,out small,box).IsEmpty)return true;
-                }
-                Application.DoEvents();Thread.Sleep(45);
-            }
-        }
-        return false;
-    }
     private static void Preferences(ViewRequest v) {
         using(var dialog=new WindowSettings(v.settings)){
             var area=Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -173,7 +155,13 @@ internal sealed partial class QuotaCard {
                 dialog.Hide();
                 string temp=null;
                 try {
-                    if(v.detached&&!next.detached&&!CanReturnToHost())throw new IOException("暂时无法吸附，请打开 Codex 聊天后重试");
+                    if(v.detached&&!next.detached) {
+                        // The card keeps the verified host while this dialog has focus.
+                        // Use the same layout check as the card and tray menus before committing.
+                        Console.WriteLine("dock");
+                        string reply=Console.ReadLine();
+                        if(reply!="ok")throw new IOException(reply??"额度卡已关闭，请重新打开后再试");
+                    }
                     bool registered=LoginEntry.Enabled(),changed=registered!=next.resident;
                     temp=next.Stage();
                     if(changed)LoginEntry.Set(next.resident);

@@ -1,5 +1,6 @@
 #pragma once
 #include "base.h"
+#include <dwmapi.h>
 #include <ole2.h>
 #include <uiautomation.h>
 #include <wrl/client.h>
@@ -64,6 +65,45 @@ struct Identity {
         hwnd = h;
         return true;
     }
+    static bool visibleWindow(HWND h) {
+        DWORD cloaked = 0;
+        return h && IsWindowVisible(h) && !IsIconic(h) &&
+               SUCCEEDED(DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && !cloaked;
+    }
+    // Prefer the actual foreground client. A detached card can cover it or
+    // take focus itself. Only reuse a verified window of the same process,
+    // or select a single unambiguous visible client on cold start.
+    static Identity select(const Identity& previous, bool detached) {
+        Identity next = previous;
+        HWND fg = GetForegroundWindow();
+        if (next.load(fg) && visibleWindow(fg))
+            return next;
+        if (!detached || !fg)
+            return {};
+        if (previous.valid() && visibleWindow(previous.hwnd) && next.load(previous.hwnd) &&
+            next.pid == previous.pid && next.ticks == previous.ticks)
+            return next;
+        Identity only;
+        EnumWindows([](HWND h, LPARAM data) -> BOOL {
+            Identity candidate;
+            if (!candidate.load(h) || !visibleWindow(h))
+                return TRUE;
+            auto& found = *reinterpret_cast<Identity*>(data);
+            if (found.valid()) {
+                found = {};
+                return FALSE;
+            }
+            found = candidate;
+            return TRUE;
+        }, (LPARAM)&only);
+        return only;
+    }
+    static bool current(HWND h, bool detached) {
+        if (!visibleWindow(h))
+            return false;
+        HWND fg = GetForegroundWindow();
+        return h == fg || (detached && fg && !Identity{}.load(fg));
+    }
 };
 inline BOOL CALLBACK findClient(HWND h, LPARAM data) {
     return !reinterpret_cast<Identity*>(data)->load(h);
@@ -106,7 +146,7 @@ struct Scan {
     ComPtr<IUIAutomation> ui;
     ComPtr<IUIAutomationTreeWalker> walker, raw;
     Cond toolbar, items, buttons, signals, headings;
-    Identity host;
+    Identity host, lastActive;
     El root, bar, panel, title;
     ULONGLONG renew = 0, relocate = 0, nextHeader = 0;
     S lastHeader;
@@ -382,10 +422,12 @@ struct Scan {
         relocate = now + (panel ? 8000 : 1000);
         return boundsOf(panel);
     }
-    S inspect(bool force) {
-        HWND h = GetForegroundWindow();
-        Identity fresh = host;
-        if (!h || IsIconic(h) || !fresh.load(h)) {
+    S inspect(bool force, bool detached = false) {
+        // Menus can take focus before the card learns that it is detaching.
+        // Preserve only the last foreground window identity, never its header.
+        Identity fresh = Identity::select(lastActive, detached);
+        HWND h = fresh.hwnd;
+        if (!h) {
             root.Reset();
             bar.Reset();
             panel.Reset();
@@ -393,6 +435,8 @@ struct Scan {
             host = {};
             return "{\"view\":\"inactive-window\"}";
         }
+        if (h == GetForegroundWindow())
+            lastActive = fresh;
         auto now = GetTickCount64();
         if (!root || h != host.hwnd || fresh.ticks != host.ticks || renew <= now || force) {
             root.Reset();
@@ -415,7 +459,7 @@ struct Scan {
             panel.Reset();
             relocate = 0;
         }
-        if (GetForegroundWindow() != h || !IsWindow(h))
+        if (!Identity::current(h, detached))
             return "{\"view\":\"inactive-window\"}";
         return "{\"view\":" + quote(view) + ",\"host\":" + num((INT_PTR)h) + ",\"area\":" + box(area) +
                ",\"dpi\":" + num(dpi) + ",\"panel\":" + (width(p) > 0 ? box(p) : "null") +
@@ -439,7 +483,7 @@ inline int runReader(bool probe) {
         return sendBytes(GetStdHandle(STD_OUTPUT_HANDLE), summary) ? 0 : 4;
     }
     eachLine(GetStdHandle(STD_INPUT_HANDLE), [&](const S& line) {
-        return sendBytes(GetStdHandle(STD_OUTPUT_HANDLE), scan.inspect(line == "force") + "\n");
+        return sendBytes(GetStdHandle(STD_OUTPUT_HANDLE), scan.inspect(line == "force", line == "detached") + "\n");
     });
     return 0;
 }
