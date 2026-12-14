@@ -24,7 +24,7 @@ test("only the dedicated plugin ships the three hooks and their local dependency
   const {hooks}=JSON.parse(await readFile(new URL("hooks/hooks.json",base)));
   assert.deepEqual(Object.keys(hooks).sort(),["PreToolUse","Stop","UserPromptSubmit"]);
   for (const [group] of Object.values(hooks)) assert.match(group.hooks[0].command,/PLUGIN_ROOT,'hook\.mjs'/);
-  for (const file of ["hook.mjs",...(await readdir(new URL("lib/",base))).map(n=>"lib/"+n)]) {
+  for (const file of ["hook.mjs","delivery.mjs",...(await readdir(new URL("lib/",base))).map(n=>"lib/"+n)]) {
     const src = await readFile(new URL(file,base),"utf8");
     for (const [,spec] of src.matchAll(/\bfrom\s+["']([^"']+)["']/g)) {
       if (!spec.startsWith("node:")) assert.ok(new URL(spec,new URL(file,base)).href.startsWith(base.href),spec);

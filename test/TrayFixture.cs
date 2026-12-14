@@ -94,11 +94,15 @@ internal static partial class TrayFixture {
             Capture(card,"W3");
             Check(!Field<CardHelpButton>(card,"modeButton").Visible &&
                 Field<CardHelpButton>(card,"hookButton").Button.StatusAction=="","draft without a project needs no retry");
-            Set(card,"cardMode",new CardMode{newChat=true,hookState="ready",label="新聊天 · 发送首条消息后显示开关"});
+            Set(card,"cardMode",new CardMode{newChat=true,available=true,token="draft",hookState="ready"});
             Invoke(card,"TickDetached");
             Capture(card,"W4");
-            Check(!Field<CardHelpButton>(card,"fullExecutionButton").Visible &&
-                Field<CardHelpButton>(card,"hookButton").Button.StatusAction=="3/3","project hooks without switches");
+            Check(Field<CardHelpButton>(card,"fullExecutionButton").Visible && Field<CardHelpButton>(card,"modeButton").Button.Enabled &&
+                Field<CardHelpButton>(card,"modeButton").Button.Text.Contains("首条") &&
+                Field<CardHelpButton>(card,"hookButton").Button.StatusAction=="3/3","confirmed draft shows both switches before the first message");
+            Click(Field<CardHelpButton>(card,"modeButton").Button);
+            Check(changes==1,"real pointer selects reception on a blank draft");
+            changes=0;
             Click(Field<CardHelpButton>(card,"settingsButton").Button);
             Check(command=="settings","real pointer to settings before chat confirmation");
             Set(card,"cardMode",new CardMode{available=true,hookState="ready",token="fixture"});
@@ -170,7 +174,7 @@ internal static partial class TrayFixture {
                 Set(card,"scale",1.25f);Set(card,"compact",width==188);
                 Invoke(card,"Follow",host.Handle,box);
                 Set(card,"data",Sample());
-                Set(card,"cardMode",new CardMode {newChat=true,hookState="ready",label="新聊天 · 发送首条消息后显示开关"});
+                Set(card,"cardMode",new CardMode {newChat=true,available=true,token="draft",hookState="ready",active=true});
                 Invoke(card,"Follow",host.Handle,box);
                 Capture(card,"dock-"+width);
                 if(width==302) {

@@ -57,7 +57,8 @@ test("pending work, rework, and verbatim final have distinct stopping conditions
   const answer="已验收。\n\n第二段。";
   saveReply(db,{root,thread,turn,hash,answer,lease:owner.lease,digest:"x",gaps:[]});
   assert.equal(flow(db,key).phase,"final");
-  assert.equal((await event("Stop",{last_assistant_message:"已验收。"})).decision,"block");
+  assert.ok((await event("Stop",{last_assistant_message:"已验收。"})).systemMessage);
+  assert.equal(flow(db,key).corrections,0);
   assert.deepEqual(await event("Stop",{last_assistant_message:answer}),{});
   admit(db,key,"更正用户要求");
   assert.equal(finalReceipt(db,key),null);

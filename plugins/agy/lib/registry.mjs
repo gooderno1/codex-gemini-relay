@@ -76,10 +76,21 @@ export function frontdeskMode(db, root, thread) {
     .get(root,thread,row.control_turn);
   return modeOf({...row,full_execution:selected?.active === 1 ? selected.full_execution : 0});
 }
-export function changeFrontdesk(db, root, thread, active, turn, previous, fullExecution = false) {
+export function changeFrontdesk(db, root, thread, active, turn, previous, fullExecution = false, draft = null) {
   if (fullExecution && !active) throw new Error("agy 全量执行需要开启本聊天接待。");
   db.exec("BEGIN IMMEDIATE");
   try {
+    // A draft may only initialize a previously unconfigured chat. Consume
+    // its exact revision atomically, preserving the time of the original click.
+    if (draft) {
+      const claimed = db.prepare(`DELETE FROM frontdesk_drafts WHERE client=? AND control=?
+        AND active=1 AND (root=? OR root='') AND full_execution=?`)
+        .run(draft.client,draft.control,root,Number(fullExecution));
+      if (!claimed.changes || frontdeskMode(db,root,thread).turn) {
+        db.exec("ROLLBACK");
+        return frontdeskMode(db,root,thread);
+      }
+    }
     const { changes } = db.prepare(`INSERT INTO frontdesk_modes(root,thread,active,control_turn) VALUES(?,?,?,?)
     ON CONFLICT(root,thread) DO UPDATE SET active=excluded.active,control_turn=excluded.control_turn
     WHERE frontdesk_modes.control_turn=? OR
@@ -88,7 +99,7 @@ export function changeFrontdesk(db, root, thread, active, turn, previous, fullEx
     if (!changes) throw new Error("当前聊天的 agy 模式已经改变，请重试。");
     const record = db.prepare("INSERT OR IGNORE INTO frontdesk_switches(root,thread,control_turn,active,changed_ms,full_execution) VALUES(?,?,?,?,?,?)");
     if (previous.turn) record.run(root,thread,previous.turn,Number(previous.active),0,Number(!!previous.fullExecution));
-    record.run(root,thread,turn,Number(active),Date.now(),Number(fullExecution));
+    record.run(root,thread,turn,Number(active),draft?.changed_ms ?? Date.now(),Number(fullExecution));
     const saved = frontdeskMode(db,root,thread);
     if (saved.fullExecution !== fullExecution) throw new Error("当前聊天的执行模式已经改变，请重试。");
     db.exec("COMMIT");

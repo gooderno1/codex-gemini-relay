@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.8.0`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.8.1`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -24,9 +24,9 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前账户安装 Codex Gemini Relay 0.8.0。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
+> 帮我在当前账户安装 Codex Gemini Relay 0.8.1。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.8.0 版本说明](docs/RELEASE-0.8.0.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.8.1 版本说明](docs/RELEASE-0.8.1.md)
 
 ### 在 macOS 终端或 Windows PowerShell 安装
 
@@ -55,7 +55,7 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 ## 更新已安装的插件
 
-**从 0.7.2 或更早版本首次升级到 0.8.0，需要审阅一次「agy 接待 Hooks」。** Codex 把插件内容纳入审阅校验。新版将三项 Hooks 及其运行代码独立安装。之后只更新主程序、卡片或图标时，安装器会保留同一版本的 Hooks 组件。若三项均为「已就绪」，无需再次操作。Hooks 组件本身变化或换用新配置时，请以 Codex 显示的审阅状态为准。[升级说明](docs/RELEASE-0.8.0.md)
+**0.8.1 更新了「agy 接待 Hooks」。** 更新后请在 Codex 选择 **文件 → 新建窗口 → 设置 → Hooks**。如果出现「待审阅」，请逐项审阅并启用。三项已就绪时无需重复操作。主插件与 Hooks 从 0.8.0 起独立安装，单独升级主插件会保留原 Hooks 组件。[升级说明](docs/RELEASE-0.8.1.md)
 
 **从 0.4.4 更新时卡在「Use Node.js 24+ with node:sqlite」**，先点「重新检查」，再点「安装 0.5.2」或更高版本。即使上次已下载源码，也可在原目录继续。若仍提示 Node 版本过低或 SQLite 不可用，请安装带内置 SQLite 的 Node.js 24 LTS，双击原安装目录里的 `Update.cmd` 重试，无需卸载插件。
 
@@ -85,7 +85,9 @@ if ($LASTEXITCODE -eq 0) { node scripts/update.mjs }
 | 「agy 全量执行」 | 从下一轮起由 agy 执行和验收。关闭后恢复 Codex 执行。也可以只在一条任务里说「这次请 agy 亲自做」。 |
 | 卡片标题的 `?` 和下方的 Hooks 状态条 | 问号展开或收起说明。待处理时点状态条看逐项结果和步骤，收起后复查。就绪时点状态条可刷新，未核验时可重试。 |
 
-新建聊天时，卡片会读取当前窗口的项目选择器。若能唯一确定本地项目，发送首条消息前就会核验主目录的 Hooks。尚未选择项目时显示「新聊天」。首条消息发出后会自动复查，确认聊天后显示两个开关。无法确认时，打开目标聊天并点「重试」。同名聊天仍会分别保护。只有读取检查结果失败时才显示「Hooks 未核验」。已选接待但 Hooks 未满足时显示「待生效」。三项都就绪后仍需本聊天开启接待，才能自动转交普通消息。
+**新建聊天时**，Windows 额度卡识别出当前草稿后就会显示「首条起由 agy 接待」和「agy 全量执行」。打开接待后直接输入第一条消息，发出前可以取消。选择只跟随该草稿，首条消息提交后绑定到对应的本地聊天。已选项目会提前核验 Hooks，未选项目时在提交时核验。三项 Hooks 就绪后，已开启接待的聊天才能自动转交普通消息。若多个窗口或同名项目导致草稿无法确认，可以直接用 `/agy 任务`。
+
+**多轮交办时**，确认已有最终正文后，插件不会要求 Codex 自动重发全文。正文与 agy 回执有实质差异时会提示核对。只有确认缺少最终消息，才会尝试从缓存补取一次。用户再次提问会正常收到回复。
 
 ## 数据与权限
 

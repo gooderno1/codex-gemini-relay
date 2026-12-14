@@ -1,4 +1,4 @@
-import { watch, openSync, closeSync, fstatSync, readSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { watch, readFileSync, statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -7,66 +7,9 @@ import { registry, readModeRegistry, frontdeskMode, changeFrontdesk } from "../l
 import { rootKey } from "../lib/history.mjs";
 import { hookStatus } from "../lib/routing.mjs";
 
-// Only accept routes emitted by the current desktop process, after it started.
-export function updateRoutes(routes, lines, since) {
-  for (const line of lines.split("\n")) {
-    if (!line.includes("IAB_LIFECYCLE received browser sidebar owner sync ")) continue;
-    const time = Date.parse(line.split(" ", 1)[0]);
-    const window = /\bwindowId=(\d+)\b/.exec(line)?.[1];
-    if (!window || !(time >= since) || (routes.get(window)?.time ?? 0) > time) continue;
-    const route = /\bownerRoutePath=(\S+)/.exec(line)?.[1];
-    const match = /^\/local\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})(?:\?([^#]*))?$/i.exec(route ?? "");
-    const host = match && new URLSearchParams(match[2]).get("hostId");
-    routes.set(window, {time, id:match && (!host || host === "local") ? match[1] : null});
-  }
-}
-
-const logs = path.join(homedir(), "AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Local/Codex/Logs");
-export function routeReader() {
-  let processKey, positions, routes;
-  return (header) => {
-    const key = header.pid + "/" + header.started;
-    if (key !== processKey) {
-      processKey = key;
-      positions = new Map();
-      routes = new Map();
-    }
-    // Include the launch day for a desktop left open overnight.
-    const days = new Set([header.started, Date.now()-86400000, Date.now()].flatMap(ms => {
-      const d = new Date(ms);
-      return [d.toISOString().slice(0,10), [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-")];
-    }));
-    for (const day of [...days].sort()) {
-      const dir = path.join(logs, ...day.split("-"));
-      let files;
-      try { files = readdirSync(dir); } catch (e) { if (e.code === "ENOENT") continue; throw e; }
-      for (const name of files.filter(f => f.includes("-"+header.pid+"-t0-") && f.endsWith(".log")).sort()) {
-        const file = path.join(dir,name);
-        const fd = openSync(file,"r");
-        try {
-          const size = fstatSync(fd).size;
-          let offset = positions.get(file) ?? 0;
-          if (offset > size) { positions.clear(); routes.clear(); return []; }
-          if (size === offset) continue;
-          // An old rotated file may be large. Keep only complete records.
-          let fragment = "";
-          while (offset < size) {
-            const buf = Buffer.alloc(Math.min(size-offset,262144));
-            const count = readSync(fd,buf,0,buf.length,offset);
-            if (!count) break;
-            offset += count;
-            fragment += buf.toString("latin1",0,count);
-            const last = fragment.lastIndexOf("\n") + 1;
-            updateRoutes(routes,fragment.slice(0,last),header.started);
-            fragment = fragment.slice(last);
-          }
-          positions.set(file,offset-fragment.length);
-        } finally { closeSync(fd); }
-      }
-    }
-    return [...routes.values()].map(r => r.id).filter(Boolean);
-  };
-}
+import { logs, routeReader, selectedDraft } from "../lib/desktop-routes.mjs";
+import { draftMode, toggleDraft } from "../lib/drafts.mjs";
+export { routeReader, updateRoutes } from "../lib/desktop-routes.mjs";
 
 // A same-title navigation may not change the accessibility name. Follow
 // local route records from the active desktop process only. File times
@@ -74,11 +17,12 @@ export function routeReader() {
 export function watchRoutes(changed) {
   const read = routeReader();
   let latest, pid, last, timer, watcher;
+  const fingerprint = header => JSON.stringify(read.entries(header).map(r=>[r.window,r.id,r.pending && r.client]));
   function routes(header) {
     const result = read(header);
     latest=header;
     pid="-"+header.pid+"-t0-";
-    last=result.join(",");
+    last=fingerprint(header);
     return result;
   }
   try {
@@ -93,6 +37,7 @@ export function watchRoutes(changed) {
     });
     watcher.on("error",()=>watcher.close());
   } catch { /* No local desktop logs yet. Foreground reads still poll. */ }
+  routes.entries = read.entries;
   return {routes,close(){clearTimeout(timer);watcher?.close();}};
 }
 
@@ -200,21 +145,45 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, 
     }
     const file=path.join(home,"state_5.sqlite");
     if (header?.newChat && !header.title) {
-      const draft={...unknown("发送首条消息后自动识别"),newChat:true};
+      const prior=current;
+      const draft={...unknown("首条消息可用 /agy 开头"),newChat:true};
       if (header.documentRoute) {
         const url=new URL(header.documentRoute,"app://-");
         if ((url.searchParams.get("hostId") ?? "local")!=="local" ||
             (url.pathname!=="/" && !/^\/local\/client-new-thread:[\da-f-]+$/i.test(url.pathname))) return unknown();
       }
-      if (!header.project) return draft;
+      let draftDb;
       try {
-        if (!catalog && statSync(file,{throwIfNoEntry:false})) catalog=new DatabaseSync(file,{readOnly:true});
-        const dir=primaryRoot(catalog,header.project);
-        if (!dir || !path.isAbsolute(dir)) return {...draft,projectUnverified:true};
-        const root=await rootKey(dir.replace(/^\\\\\?\\/,""));
+        let root="";
+        if (header.project) {
+          if (!catalog && statSync(file,{throwIfNoEntry:false})) catalog=new DatabaseSync(file,{readOnly:true});
+          const dir=primaryRoot(catalog,header.project);
+          if (!dir || !path.isAbsolute(dir)) return {...draft,projectUnverified:true};
+          root=await rootKey(dir.replace(/^\\\\\?\\/,""));
+        }
         if (channel?.cancelled()) return draft;
-        return withHooks(root,{...draft,label:"新聊天 · 发送首条消息后显示开关"});
+        const show=mode=>root ? withHooks(root,mode) : mode;
+        let selected;
+        try { selected=selectedDraft(header,readRoutes); } catch { return show(draft); }
+        if (!selected) return show(draft);
+        draftDb=readModeRegistry();
+        let mode=draftMode(draftDb,root,header,selected);
+        const identity={hwnd:header.hwnd,epoch:header.epoch,pid:header.pid,started:header.started,
+          id:selected.client,window:selected.window,root};
+        const same=prior && Object.entries({...identity,...mode}).every(([k,v])=>prior[k]===v);
+        const stale=!!clickedToken && (!same || clickedToken!==prior.token);
+        if (clickedToken && !stale && ["reception","fullExecution"].includes(control)) {
+          if ((confirm && !await confirm()) || channel?.cancelled()) return show({...draft,stale:true});
+          const fresh=selectedDraft(header,readRoutes);
+          if (fresh?.client!==selected.client || fresh.window!==selected.window) return show({...draft,stale:true});
+          draftDb?.close();
+          draftDb=registry(true);
+          mode=toggleDraft(draftDb,root,header,selected,mode,control);
+        }
+        current=same && !clickedToken ? prior : {...identity,...mode,token:randomUUID()};
+        return show({newChat:true,available:true,token:current.token,stale,active:mode.active,fullExecution:mode.fullExecution});
       } catch { return {...draft,projectUnverified:true}; }
+      finally { draftDb?.close(); }
     }
     if (!header?.title || (!header.project && header.titleButton !== true)) return unknown();
     let db;

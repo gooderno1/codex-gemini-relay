@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.8.0`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.8.1`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -22,9 +22,9 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 0.8.0 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 0.8.1 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.8.0 release notes](docs/RELEASE-0.8.0.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.8.1 release notes](docs/RELEASE-0.8.1.md).
 
 ### From macOS Terminal or Windows PowerShell
 
@@ -54,7 +54,7 @@ Run `npm run update:agy` to update. To uninstall, send `/agyoff` and remove both
 
 ## Update an existing installation
 
-**When migrating from 0.7.2 or earlier, review the three hooks from “agy 接待 Hooks” once.** Codex includes plugin contents in its review. Version 0.8.0 separates the hooks and their runtime code into an independently versioned companion. A main-plugin update leaves that companion in place. If all three hooks are ready, no review is needed. A changed companion or a fresh profile can require review. See the [migration notes](docs/RELEASE-0.8.0.md).
+**0.8.1 updates the three hooks in “agy 接待 Hooks”.** Open **File → New Window → Settings → Hooks** and review any pending entries. If all three are ready, no review is needed. Main-only updates keep the independently versioned companion introduced in 0.8.0. See the [release notes](docs/RELEASE-0.8.1.md).
 
 If the 0.4.4 updater reported “Use Node.js 24+ with node:sqlite”, select **重新检查** and install 0.5.2 or later. You can retry from the same checkout even if the previous update downloaded the source. If Node is too old or SQLite is unavailable, install Node.js 24 LTS with built-in SQLite and run `Update.cmd` in the original installation folder.
 
@@ -82,7 +82,9 @@ if ($LASTEXITCODE -eq 0) { node scripts/update.mjs }
 | **agy 全量执行** | Let agy execute and verify tasks from the next turn. Turn it off to restore Codex as executor. You can also explicitly request agy execution for one task. |
 | **?** and the Hooks row | Toggle instructions. Select the row to see pending steps or refresh the check. Closing the instructions checks again. |
 
-The card reads the foreground project picker on the new chat screen. When it identifies one local project, it checks hooks in the primary folder before you send the first message. The switches appear after the chat is confirmed. When the project is known but the chat is ambiguous, it reports project hooks and hides the switches. Only a failed check shows unverified hooks. A saved reception choice can be pending while hooks still require attention.
+On Windows, the quota card shows both switches as soon as it can identify the foreground draft. Turn on **首条起由 agy 接待** to include the first message. You can cancel before sending. The choice follows only that draft into its local chat. The card checks hooks for a known project before submission. With no project selected, the check runs on submission. Use `/agy <task>` if the card cannot disambiguate multiple windows or projects.
+
+After a final message appears, the relay will not ask Codex to repeat it. A substantive difference from the saved receipt triggers a warning. Only a confirmed missing message can trigger one recovery from the cache. Repeating a question in a new turn still produces an answer.
 
 ## Data and permissions
 

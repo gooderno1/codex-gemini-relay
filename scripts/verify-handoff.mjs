@@ -9,6 +9,7 @@ import { registry, frontdeskMode, changeFrontdesk } from "../plugins/agy/lib/reg
 import { flow, finalReceipt, inputBinding } from "../plugins/agy/lib/workflow.mjs";
 import { hasRoutingHooks, hookPluginId } from "../plugins/agy/lib/routing.mjs";
 import { subscriptionOnly } from "../plugins/agy/lib/antigravity.mjs";
+import { checkDelivery } from "../plugins/agy-hooks/delivery.mjs";
 
 // The host supplies these two tools only in this disposable chat. They access two
 // fixed files. The host records each invocation, and the model computes the totals.
@@ -60,6 +61,7 @@ const chat = await codexPrimary(cwd,{tag:"工时汇总隔离验收",useProjectIn
   }});
 const root=await rootKey(cwd), db=registry(true), key=[root,chat.threadId];
 const report={cwd,date:new Date().toISOString(),entry:null,hooks:[],checks,approvals,turns:[],expected};
+const multi=process.argv.includes("--multi");
 const save=()=>writeFile(path.join(evidenceDir,"report.json"),JSON.stringify(report,null,2));
 const mode=()=>frontdeskMode(db,...key);
 async function ask(label, prompt) {
@@ -68,12 +70,23 @@ async function ask(label, prompt) {
   const k=[...key,result.turnId], receipt=finalReceipt(db,k), state=flow(db,k);
   const itemLog=result.items.map(i=>({type:i.type,tool:i.tool,status:i.status,phase:i.phase,
     result:i.type==="mcpToolCall" ? i.result?.structuredContent : undefined,error:i.error}));
+  const finals=itemLog.filter(i=>i.type==="agentMessage" && i.phase==="final_answer").length;
+  const continued=itemLog.filter(i=>i.type==="hookPrompt").length;
+  const comparison=receipt ? checkDelivery(receipt.answer,result.text) : null;
   report.turns.push({label,turn:result.turnId,query:prompt,items:itemLog,phase:state?.phase,workId:state?.work_id,
+    finals,continued,comparison,corrections:state?.corrections,
     response:result.text,receipt:receipt?.answer,exact:!!receipt && result.text===receipt.answer,
     submitHookRecorded:!!inputBinding(db,k)?.hook_hash,
     userMessages:result.items.filter(i=>i.type==="userMessage").length});
   await save();
   console.log(label,itemLog.map(i=>i.tool??i.type).join(" → "));
+  assert.equal(finals,1,"每轮只允许一条最终消息");
+  if (receipt) {
+    assert.equal(continued,0,"已回执的验收样例不应触发接续");
+    assert.equal(state.corrections,0);
+    assert.ok(["exact","visible"].includes(comparison),"首条最终消息应与原回执正文一致");
+    assert.equal(itemLog.filter(i=>i.result?.kind==="message").length,1,"不可重复取回回执");
+  }
   return report.turns.at(-1);
 }
 try {
@@ -89,10 +102,12 @@ try {
     changeFrontdesk(db,...key,true,"card-"+randomUUID(),mode());
     const short=await ask("重新开启后发短消息","请只回复“收到”。");
     assert.ok(short.exact && short.submitHookRecorded);
+  } else if (multi) {
+    assert.ok((await ask("显式开启并接单","/agy 请只回复“收到”。")).exact);
   }
   const task="请完成本次工时汇总。用 read_hours_csv 读取 hours.csv，按项目加总分钟并算出合计，再用 save_hours_summary 写入 summary.json 并核对读回值。这两项操作已授权。完成后告诉我各项分钟数和文件名。";
   const job=await ask("工时汇总",explicit?"/agy "+task:task);
-  assert.ok(job.exact,"最终文字必须逐字来自同一回合的 agy");
+  assert.ok(job.receipt,"最终文字必须来自同一回合的 agy");
   if (!explicit) assert.ok(job.submitHookRecorded,"普通消息应有真实提交 hook 的登记");
   assert.equal(job.userMessages,1,"当轮只有一次用户提交");
   const tools=job.items.filter(i=>i.tool).map(i=>i.tool);
@@ -101,7 +116,9 @@ try {
   assert.ok(tools.indexOf("read_hours_csv")<tools.indexOf("save_hours_summary"));
   assert.ok(tools.lastIndexOf("save_hours_summary")<tools.lastIndexOf("agy_review"));
   assert.equal(job.items.find(i=>i.tool==="agy_submit").result?.kind,"work");
-  assert.equal(job.items.findLast(i=>i.tool==="agy_review").result?.kind,"message");
+  const review=job.items.findLast(i=>i.tool==="agy_review").result?.kind;
+  assert.ok(review==="message" || (review==="waiting" && job.items.findLast(i=>i.tool==="agy_submit").result?.kind==="message"));
+  assert.deepEqual(checks,["read input","write and read back output"]);
   const decoded=JSON.parse(await readFile(output,"utf8"));
   assert.deepEqual(decoded,expected);
   assert.ok(fields.every(f=>job.response.includes(String(expected[f]))) && job.response.includes("summary.json"));
@@ -110,6 +127,19 @@ try {
   assert.ok(report.sameNativeAgySession,"验收须续接发出交办的原 agy 会话");
   await writeFile(path.join(evidenceDir,"hours.csv"),csv);
   await writeFile(path.join(evidenceDir,"summary.json"),await readFile(output));
+  if (multi) {
+    const prefix=explicit?"/agy ":"";
+    const follow=await ask("追问上轮结果",prefix+"只根据刚才汇总的回执回答，不再操作任何文件。请用 Markdown 写两个小标题，分别列出三项工时和总计，并写出保存的文件名。");
+    assert.ok(follow.receipt && fields.every(f=>follow.response.includes(String(expected[f]))) && follow.response.includes("summary.json"));
+    assert.ok(explicit || follow.submitHookRecorded);
+    for (let n=1;n<=2;n++) {
+      const same=await ask("相同输入 "+n,prefix+"本轮请只回复五个字“核对已完成”，不要标点。");
+      assert.equal(same.response,"核对已完成");
+      assert.ok(same.exact && (explicit || same.submitHookRecorded));
+    }
+    assert.deepEqual(checks,["read input","write and read back output"]);
+    assert.equal(db.prepare("SELECT agy FROM sessions WHERE root=? AND thread=?").get(...key)?.agy,sessionAfterReview);
+  }
   if (!explicit) {
     const more=await ask("下条普通消息","只回复“已归档”。");
     assert.ok(more.exact);

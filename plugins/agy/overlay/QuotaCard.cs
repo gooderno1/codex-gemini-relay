@@ -672,13 +672,13 @@ internal sealed partial class QuotaCard : Form {
         // Project readiness is independent of permission to switch this chat.
         string state = cardMode.hookState;
         bool ready = state == "ready", pending = state == "action_required";
-        bool noProject = !cardMode.available && String.IsNullOrEmpty(state);
+        bool noProject = (!cardMode.available || cardMode.newChat) && String.IsNullOrEmpty(state);
         bool checking = state == "checking";
         bool draft=noProject && cardMode.newChat && !cardMode.projectUnverified;
         bool locating=noProject && cardMode.locating;
         bool narrow=bounds.Width<215*scale;
         if (draft || locating) state=draft?"draft":"locating";
-        string label = checking ? "正在核验 Hooks" : draft ? "新聊天" : locating ? "正在识别当前聊天" :
+        string label = checking ? "正在核验 Hooks" : draft ? (cardMode.available ? "首条消息时核验 Hooks" : "新聊天") : locating ? "正在识别当前聊天" :
             noProject ? (cardMode.projectUnverified ? "暂未确认项目" : narrow?"未识别聊天":"暂未识别当前聊天") : ready ? "Hooks 已就绪" :
             pending ? (cardMode.hookLabel ?? "Hooks 需处理") : "Hooks 未核验";
         string action = draft || locating ? "" : checking ? "…" : ready ? "3/3" : pending ? (narrow ? "步骤" : "查看步骤 ›") : "重试";
@@ -686,9 +686,9 @@ internal sealed partial class QuotaCard : Form {
         if (!cardMode.available) {
             detail = cardMode.label;
             if (cardMode.projectUnverified) detail="请确认项目名称和主目录";
-            else if (draft) detail="发送首条消息后自动识别";
+            else if (draft) detail="首条消息可用 /agy 开头";
             else if (locating) detail="正在读取聊天信息";
-            else if (cardMode.newChat && narrow) detail="新聊天 · 发送后显示开关";
+            else if (cardMode.newChat && narrow) detail="首条可用 /agy 开头";
             else if (String.IsNullOrEmpty(detail) || detail == "正在识别当前聊天") detail="请确认已打开目标聊天";
         }
         string hint = checking ? "正在核验当前项目的三项 Hooks。" : pending ? cardMode.hint : ready ? "当前项目的三项 Hooks 已就绪，点击重新检查。" :
@@ -770,7 +770,7 @@ internal sealed partial class QuotaCard : Form {
             var modeBounds = new Rectangle(bounds.Left + inset,bounds.Top + ToPixels(33 + SetupHeight,scale),
                 bounds.Width - 2 * inset,ToPixels(28,scale));
             bool pending = cardMode.active && cardMode.hookState != "ready";
-            string reception = cardMode.readOnly ? "接待开关 · 只读" : !pending ? "本聊天由 agy 接待" :
+            string reception = cardMode.readOnly ? "接待开关 · 只读" : !pending ? (cardMode.newChat ? "首条起由 agy 接待" : "本聊天由 agy 接待") :
                 cardMode.hookState == "action_required" ? "接待已选 · 待生效" : "接待已选 · 待核验";
             ShowModeButton(modeButton,modeBounds,reception,cardMode.active,cardMode.active ? "开" : "关");
             modeBounds.Offset(0,ToPixels(29,scale));

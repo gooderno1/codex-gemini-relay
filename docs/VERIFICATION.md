@@ -29,13 +29,17 @@ For a signed-in desktop check, open a new window, review the three hooks in the 
 ```powershell
 New-Item -ItemType Directory -Force local_dev_work | Out-Null
 node scripts/verify-plugin.mjs
-node scripts/verify-handoff.mjs --explicit
+node scripts/verify-handoff.mjs --explicit --multi
 node scripts/verify-chat-policy.mjs modes
 ```
 
 The plugin probe inspects the **installed** MCP server, its advertised tools, quota responses and UI resource. The explicit handoff generates a CSV, checks the saved result and compares the final reply to the reviewed text. The mode test compares default execution, agy execution and a return to the default using the same chat.
 
 After reviewing all three hooks in Codex Settings, run `node scripts/verify-handoff.mjs` to include ordinary messages and exit. Use `node scripts/verify-composer-mode.mjs` for slash commands, `node scripts/verify-frontdesk-boundaries.mjs` for context and tool boundaries, and `node scripts/verify-slow-prompt.mjs` for a live wait. The `full` and `limited` modes of `scripts/verify-chat-policy.mjs` cover one-turn native execution and scoped access with denial.
+
+Use `node scripts/verify-handoff.mjs --multi` for the full ordinary-message sequence. It adds a Markdown follow-up and two identical requests. Verify one final per input, one read and one write for the entire job, and no replay of a completed receipt. The explicit variant exercises the signed-in clients even while automatic hooks await review. It cannot establish that the host ran the hooks.
+
+Run `node --test test/delivery.test.mjs test/drafts.test.mjs` for synthetic callback, formatting and draft-route cases. On Windows, run `.\scripts\verify-tray.ps1` to click reception on an isolated blank draft. In a fresh disposable desktop chat, check the two switches before typing, cancel and re-enable reception, then submit a short message without a prefix. Verify the choice followed only that chat. Repeat with another project and compare hook status separately.
 
 ## Context, approval and replay
 
@@ -77,7 +81,7 @@ Compare A and W1 with U-current and U-available. Check U-dark, U-busy, U-retry, 
 
 For 0.6.2, the first run starts the isolated tray before any other fixture window. The test clicks the child process's gear with a real pointer, verifies the native settings handle is visible and in the foreground, and checks that the center of the dialog accepts input. It then covers, minimizes, moves and hides that same form. Restoring it must keep unsaved choices without pinning the window. A simulated interrupted docking probe checks that a queued settings request survives. When testing the installed card, click the gear and verify the settings window is on the same display. Cancel without saving.
 
-For 0.6.1, also inspect A (settings with follow mode), S2 (docked controls), M1 (display menu), W3 and W4 (draft with and without verified project hooks), and the docked crops at three widths. The tray fixture operates an isolated child executable and checks that its gear reaches the same settings form as the tray. The foreground selector cases use synthetic Windows controls. In a disposable desktop session, select a local project on a new page and compare the hook result with the project before sending the first message. Then check that the two switches appear only for the confirmed chat. Verify both window modes and a second window with a different project.
+For 0.6.1, also inspect A (settings with follow mode), S2 (docked controls), M1 (display menu), W3 and W4 (draft with and without verified project hooks), and the docked crops at three widths. The tray fixture operates an isolated child executable and checks that its gear reaches the same settings form as the tray. The foreground selector cases use synthetic Windows controls. In a disposable desktop session, select a local project on a new page and compare the hook result with the project before sending the first message. Starting in 0.8.1 a uniquely identified local draft also shows the two switches. Verify both window modes and a second window with a different project.
 
 The fixture covers minimize and restore, topmost state, off-screen recovery, cancel, sign-in conflicts, follow-mode timing, preview, saving a display change and restarting a terminated card while the menu can still launch the updater. The menu tests invoke native menu items. They do not restart Explorer or log out of Windows. For manual testing in a disposable desktop session, try both displays with each startup mode. Verify that only one icon appears, that closing the last Codex window obeys the saved lifetime, and that a manual exit persists across plugin reconnects. Check another monitor, keyboard navigation, high contrast and a real sign-in separately.
 
