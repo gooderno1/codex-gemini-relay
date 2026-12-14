@@ -1,6 +1,5 @@
 #pragma once
 #include "window.h"
-#include <gdiplus.h>
 #include <condition_variable>
 
 namespace relay {
@@ -80,25 +79,7 @@ struct Tray {
         icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         icon.uCallbackMessage = WM_APP + 4;
         wcscpy_s(icon.szTip, L"Codex Gemini Relay · 订阅额度");
-        using namespace Gdiplus;
-        GdiplusStartupInput input;
-        ULONG_PTR token = 0;
-        GdiplusStartup(&token, &input, nullptr);
-        {
-            int n = max(16, GetSystemMetrics(SM_CXSMICON));
-            Bitmap img(n, n);
-            Graphics g(&img);
-            g.SetSmoothingMode(SmoothingModeAntiAlias);
-            g.ScaleTransform(n / 32.f, n / 32.f);
-            Pen pen(Color(255, 10, 107, 220), 4);
-            pen.SetStartCap(LineCapRound);
-            pen.SetEndCap(LineCapRound);
-            g.DrawArc(&pen, 3, 11, 16, 16, 10, 300);
-            pen.SetColor(Color(255, 0, 181, 164));
-            g.DrawArc(&pen, 13, 5, 16, 16, 190, 300);
-            img.GetHICON(&icon.hIcon);
-        }
-        GdiplusShutdown(token);
+        icon.hIcon = relayIcon(SM_CXSMICON, GetDpiForWindow(hwnd));
         Shell_NotifyIconW(NIM_ADD, &icon);
     }
     void warn(const S& message) {
@@ -175,7 +156,6 @@ struct Tray {
             if (WaitForSingleObject(card->process, 2500) == WAIT_TIMEOUT)
                 TerminateProcess(card->process, 0);
         }
-        DestroyIcon(icon.hIcon);
         PostQuitMessage(0);
     }
     void invoke(S action) {
@@ -246,6 +226,7 @@ struct Tray {
             return 0;
         }
         if (app && msg && msg == app->created) {
+            app->icon.hIcon = relayIcon(SM_CXSMICON, GetDpiForWindow(h));
             Shell_NotifyIconW(NIM_ADD, &app->icon);
             return 0;
         }

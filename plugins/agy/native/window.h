@@ -29,14 +29,26 @@ inline LRESULT perform(LPARAM arg) {
     fn();
     return 0;
 }
+// Each GUI process uses a single UI thread. Share the loaded sizes across
+// window recreations, including the tray, taskbar and Alt+Tab icons.
+inline HICON relayIcon(int metric, UINT dpi) {
+    static map<int, HICON> sizes;
+    int pixels = GetSystemMetricsForDpi(metric, dpi ? dpi : GetDpiForSystem());
+    auto& h = sizes[pixels];
+    if (!h)
+        h = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, pixels, pixels, 0);
+    return h;
+}
 inline HWND create(const wchar_t* cls, WNDPROC fn, DWORD extended, DWORD style, HWND owner, void* param) {
-    WNDCLASSW wc{};
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
     wc.lpszClassName = cls;
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.lpfnWndProc = fn;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-    RegisterClassW(&wc);
+    wc.hIcon = relayIcon(SM_CXICON, 0);
+    wc.hIconSm = relayIcon(SM_CXSMICON, 0);
+    RegisterClassExW(&wc);
     return CreateWindowExW(extended, cls, L"", style, 0, 0, 0, 0, owner, nullptr, wc.hInstance, param);
 }
 inline int messages() {
@@ -179,6 +191,10 @@ struct Frame {
 struct Window {
     HWND card = nullptr, tip = nullptr;
     Frame drawing;
+    // While the standalone renderer starts, the old click-through HWND can
+    // keep displaying its bitmap. Its button windows are already gone.
+    HWND previousDock = nullptr;
+    Frame previousFrame;
     bool separate = false, preview = false, top = false, tucked = false, arranging = false, drag = false;
     int dpi = 96, logical = 302, scroll = 0;
     POINT loc{}, edge{};
@@ -190,7 +206,15 @@ struct Window {
     function<void()> moved;
     function<S()> key;
     function<void()> quit;
+    void releaseDock() {
+        if (previousDock) {
+            DestroyWindow(previousDock);
+            previousDock = nullptr;
+            previousFrame = Frame();
+        }
+    }
     void hide() {
+        releaseDock();
         for (auto& b : drawing.buttons)
             if (b.handle)
                 ShowWindow(b.handle, SW_HIDE);
@@ -209,13 +233,22 @@ struct Window {
             }
     }
     bool busy() { return drag || IsIconic(card); }
+    void setIcons(UINT scale) {
+        SendMessageW(card, WM_SETICON, ICON_BIG, (LPARAM)relayIcon(SM_CXICON, scale));
+        SendMessageW(card, WM_SETICON, ICON_SMALL, (LPARAM)relayIcon(SM_CXSMICON, scale));
+    }
     void setup(bool detached) {
         if (card && separate == detached)
             return;
         arranging = true;
+        releaseDock();
         if (card) {
             clear();
-            DestroyWindow(card);
+            if (detached && !drawing.empty && IsWindowVisible(card)) {
+                previousDock = card;
+                previousFrame = move(drawing);
+            } else
+                DestroyWindow(card);
         }
         separate = detached;
         DWORD ex = WS_EX_LAYERED |
@@ -223,6 +256,8 @@ struct Window {
         card = create(L"CodexAgyQuota", windowProc, ex,
                       WS_POPUP | (separate ? (WS_SYSMENU | WS_MINIMIZEBOX) : 0), nullptr, this);
         SetWindowTextW(card, separate ? L"Codex Gemini Relay" : L"Codex · 订阅额度");
+        if (separate)
+            setIcons(GetDpiForWindow(card));
         SetLayeredWindowAttributes(card, RGB(255, 0, 255), 255, LWA_COLORKEY);
         drawing = Frame();
         arranging = false;
@@ -262,7 +297,12 @@ struct Window {
         RECT r = drawing.bounds;
         OffsetRect(&r, origin.x, origin.y);
         bool pinned = separate ? top : !!(GetWindowLongPtrW(parent, GWL_EXSTYLE) & WS_EX_TOPMOST);
-        HWND anchor = !separate || parent == GetForegroundWindow() ? parent : nullptr;
+        HWND fg = GetForegroundWindow();
+        HWND anchor = !separate || parent == fg ? parent : nullptr;
+        // A fresh layout can be ready before the accessibility reader answers.
+        // Only use this fast check for stacking, never for a chat binding.
+        if (separate && !parent && Identity{}.load(fg))
+            anchor = fg;
         moveWindow(card, r, anchor, pinned, !separate);
         for (auto& b : drawing.buttons) {
             RECT p = b.box;
@@ -270,6 +310,8 @@ struct Window {
             moveWindow(b.handle, p, card, pinned, true);
         }
         UpdateWindow(card);
+        if (previousDock && IsWindowVisible(card) && !IsIconic(card))
+            releaseDock();
         arranging = false;
     }
     static LRESULT CALLBACK buttonProc(HWND h, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref) {
@@ -347,6 +389,22 @@ struct Window {
         if (!p)
             return DefWindowProcW(h, m, wp, lp);
         Window& w = *p;
+        if (h == w.previousDock) {
+            if (m == WM_NCHITTEST)
+                return HTTRANSPARENT;
+            if (m == WM_PAINT) {
+                PAINTSTRUCT ps;
+                auto dc = BeginPaint(h, &ps);
+                w.previousFrame.paint(dc);
+                EndPaint(h, &ps);
+                return 0;
+            }
+            if (m == WM_NCDESTROY) {
+                w.previousDock = nullptr;
+                w.previousFrame = Frame();
+            }
+            return DefWindowProcW(h, m, wp, lp);
+        }
         switch (m) {
         case WM_ERASEBKGND:
             return 1;
@@ -433,6 +491,9 @@ struct Window {
             }
             break;
         case WM_DPICHANGED:
+            if (w.separate)
+                w.setIcons(LOWORD(wp));
+            [[fallthrough]];
         case WM_SETTINGCHANGE:
         case WM_THEMECHANGED:
             if (!w.arranging && w.resize)

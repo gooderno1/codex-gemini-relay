@@ -18,6 +18,7 @@ import { windowsRuntime, scope as pipeKey } from "../lib/windows.mjs";
 
 const entry = fileURLToPath(import.meta.url);
 const directory = path.dirname(entry);
+const productIcon = path.join(directory,"../assets/relay.ico");
 const sources = ["QuotaCard.cs", "SourcesPanel.cs", "ChatSurface.cs", "PluginUpdateForm.cs", "HeaderReader.cs", "TrayHost.cs", "DetachedCard.cs", "WindowSettings.cs", "RelayDialog.cs", "NativeView.cs"].map(name => path.join(directory, name));
 const cache = path.join(process.env.LOCALAPPDATA || homedir(), "codex-agy", "overlay");
 const pipe = "\\\\.\\pipe\\codex-agy-quota-" + pipeKey;
@@ -120,6 +121,7 @@ export async function startOverlay(userSession = false, automatic = false) {
 export async function executable() {
   const hash = createHash("sha256");
   for (const source of sources) hash.update(await readFile(source)).update("\0");
+  hash.update(await readFile(productIcon)).update("\0");
   const login = await readFile(path.join(directory,"login.mjs"));
   hash.update(login).update(version);
   const digest = hash.digest("hex").slice(0, 16);
@@ -132,6 +134,7 @@ export async function executable() {
   try {
     const framework = path.join(process.env.SystemRoot || "C:\\Windows", "Microsoft.NET", "Framework64", "v4.0.30319");
     await exec(path.join(framework, "csc.exe"), ["/nologo", "/target:winexe", "/optimize+", "/codepage:65001",
+      "/win32icon:" + productIcon,
       "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll",
       "/reference:System.Web.Extensions.dll", "/lib:" + path.join(framework, "WPF"),
       "/reference:WindowsBase.dll,UIAutomationTypes.dll,UIAutomationClient.dll", "/out:" + compiled, ...sources],

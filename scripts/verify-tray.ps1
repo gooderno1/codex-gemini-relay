@@ -11,7 +11,7 @@ $framework=Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319'
 $overlay=Join-Path $repo 'plugins/agy/overlay'
 $sources=Get-ChildItem -LiteralPath $overlay -Filter '*.cs' | ForEach-Object { $_.FullName }
 $test=@((Join-Path $repo 'test/TrayFixture.cs'),(Join-Path $repo 'test/UpdateFixture.cs'))
-& (Join-Path $framework 'csc.exe') /nologo /target:winexe /codepage:65001 /main:TrayFixture "/lib:$framework\WPF" /reference:WindowsBase.dll,UIAutomationClient.dll,UIAutomationTypes.dll /reference:System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll "/out:$exe" $sources $test
+& (Join-Path $framework 'csc.exe') /nologo /target:winexe /codepage:65001 /main:TrayFixture "/win32icon:$repo\plugins\agy\assets\relay.ico" "/lib:$framework\WPF" /reference:WindowsBase.dll,UIAutomationClient.dll,UIAutomationTypes.dll /reference:System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll "/out:$exe" $sources $test
 if ($LASTEXITCODE -ne 0) {throw 'Fixture did not compile'}
 $node=$env:CODEX_AGY_CARD_NODE
 try {

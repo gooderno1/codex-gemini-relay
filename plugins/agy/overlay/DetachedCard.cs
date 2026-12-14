@@ -36,6 +36,7 @@ internal sealed partial class QuotaCard {
             if (next) PausePanelMonitor();
             TopMost=false;
             Text=next?"Codex Gemini Relay":"Codex · 订阅额度";
+            if(next) Icon=TrayHost.ProductIcon;
             AccessibleName=next?"Codex Gemini Relay · 订阅额度":"订阅额度";
             ShowInTaskbar=next;
             RecreateHandle();

@@ -4,7 +4,6 @@ using System.Text;
 using System.Linq;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using System.Web.Script.Serialization;
 using System.Runtime.InteropServices;
@@ -95,7 +94,6 @@ internal sealed class TrayHost : ApplicationContext {
         }
     }
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr handle);
-    [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr handle);
     internal static void ShowUpdater() {
         var p=new ProcessStartInfo(Application.ExecutablePath,"--update-dialog") {
             WorkingDirectory=Application.StartupPath,UseShellExecute=false
@@ -128,24 +126,9 @@ internal sealed class TrayHost : ApplicationContext {
         }
     }
 
-    // Draw the two linked strokes directly at the taskbar's device size.
-    private static Icon TrayIcon() {
-        int side=Math.Max(16,SystemInformation.SmallIconSize.Width);
-        using(var bitmap=new Bitmap(side,side))
-        using(var g=Graphics.FromImage(bitmap)) {
-            g.SmoothingMode=SmoothingMode.AntiAlias;
-            g.ScaleTransform(side/32f,side/32f);
-            using(var pen=new Pen(Color.FromArgb(10,107,220),4)) {
-                pen.StartCap=pen.EndCap=LineCap.Round;
-                g.DrawArc(pen,3,11,16,16,10,300);
-                pen.Color=Color.FromArgb(0,181,164);
-                g.DrawArc(pen,13,5,16,16,190,300);
-            }
-            var h=bitmap.GetHicon();
-            try {using(var temp=Icon.FromHandle(h))return (Icon)temp.Clone();}
-            finally { DestroyIcon(h); }
-        }
-    }
+    // The renderer also runs without a window. Only real dialogs need the shell icon.
+    private static readonly Lazy<Icon> mark=new Lazy<Icon>(()=>Icon.ExtractAssociatedIcon(Application.ExecutablePath));
+    internal static Icon ProductIcon {get{return mark.Value;}}
     private float menuScale;
     private int Dip(int n) {return (int)Math.Round(n*menuScale);}
     private ToolStripMenuItem Item(string label,Action click) {
@@ -158,7 +141,7 @@ internal sealed class TrayHost : ApplicationContext {
         var handle=dispatcher.Handle;
         options=CardOptions.Read();
         options.resident=resident;
-        icon=TrayIcon();
+        icon=(Icon)ProductIcon.Clone();
         menuScale=Math.Max(1f,Desktop.GetDpiForWindow(handle)/96f);
         menu.Font=new Font("Microsoft YaHei UI",9.5f);
         if (!SystemInformation.HighContrast) menu.Renderer=new TrayMenuRenderer();
@@ -195,7 +178,7 @@ internal sealed class TrayHost : ApplicationContext {
     private void Publish() {
         try {
             using(var p=Process.GetCurrentProcess()) File.WriteAllText(Presence,json.Serialize(new {
-                version=Environment.GetEnvironmentVariable("CODEX_AGY_RELEASE")??"0.7.1",
+                version=Environment.GetEnvironmentVariable("CODEX_AGY_RELEASE")??"0.7.2",
                 trayPid=p.Id,mode="tray-only",lifetime=options.resident?"windows-session":"plugin"
             }),new UTF8Encoding(false));
         } catch(IOException) {}

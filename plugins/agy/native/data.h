@@ -111,16 +111,25 @@ struct Sensor {
                 Lock lock(guard);
                 current = child;
             }
-            started = GetTickCount64();
-            sendBytes(child->in, detached ? "detached\n" : "scan\n");
+            bool sentDetached = false;
+            auto request = [&] {
+                started = GetTickCount64();
+                sentDetached = detached.load();
+                return sendBytes(child->in, sentDetached ? "detached\n" : "scan\n");
+            };
+            request();
             eachLine(child->out, [&](const S& line) {
                 started = 0;
-                post(dest, [this, line] { receive(line); });
+                // An in-flight foreground-only scan can report "inactive"
+                // after our popup has closed and the card has taken focus.
+                post(dest, [this, line, sentDetached] {
+                    if (sentDetached == detached.load())
+                        receive(line);
+                });
                 int n = get(line, "host").empty() ? 15 : 5;
                 for (int i = 0; i < n && !wake.exchange(false); i++)
                     Sleep(45);
-                started = GetTickCount64();
-                return sendBytes(child->in, detached ? "detached\n" : "scan\n");
+                return request();
             });
             started = 0;
             child->in.reset();

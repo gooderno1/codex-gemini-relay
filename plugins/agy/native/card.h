@@ -18,7 +18,7 @@ struct Card {
     atomic<DWORD> settingsId{0};
     ULONGLONG refresh = 0, probe = 0, saveAt = 0, dockUntil = 0, lastReport = 0, readAt = 0, redrawAt = 0;
     RECT lastPanel{};
-    ULONGLONG panelAt = 0;
+    ULONGLONG panelAt = 0, switchAt = 0, dialogAt = 0;
     void emit(const S& msg) { sendBytes(GetStdHandle(STD_OUTPUT_HANDLE), msg + "\n"); }
     void warn(const S& s) { emit("{\"warning\":" + quote(s) + "}"); }
     void reset() {
@@ -142,8 +142,35 @@ struct Card {
             });
         }).detach();
     }
+    // The display menu and preferences are separate WinForms processes.
+    // Only keep an already visible dock behind our own UI, never another app.
+    bool dockBehindDialog() const {
+        if (window.separate || !host || !IsWindowVisible(window.card))
+            return false;
+        HWND fg = GetForegroundWindow();
+        if (fg == host) {
+            // Settings hides itself before committing the selection. On
+            // return, keep the last dock until a fresh scan or the reply.
+            return menu || (dialogAt && readAt < dialogAt && GetTickCount64() - dialogAt < 1200);
+        }
+        if (!Identity::visibleWindow(host))
+            return false;
+        if (!fg)
+            return menu || settings;
+        DWORD pid = 0;
+        GetWindowThreadProcessId(fg, &pid);
+        if (pid && pid == settingsId.load())
+            return true;
+        Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+        W path(32768, 0);
+        DWORD size = (DWORD)path.size();
+        return process && QueryFullProcessImageNameW(process, 0, path.data(), &size) &&
+               !_wcsicmp(path.c_str(), visual().c_str());
+    }
     void readScan(const S& next) {
         auto h = (HWND)(INT_PTR)_strtoi64(get(next, "host").c_str(), nullptr, 10);
+        if (!h && dockBehindDialog())
+            return;
         if (h && !Identity::current(h, window.separate))
             return;
         readAt = GetTickCount64();
@@ -227,9 +254,10 @@ struct Card {
         window.top = yes(options, "top");
         bool det = preview || yes(options, "detached");
         if (det != was) {
-            window.hide();
             help = false;
-            reset();
+            switchAt = GetTickCount64();
+            if (!det || !Identity::current(host, false))
+                reset();
             window.scroll = 0;
         }
         if (!det || open)
@@ -320,6 +348,7 @@ struct Card {
             post(dispatcher, [this, result] {
                 settings = false;
                 settingsId = 0;
+                sensor.wake = true;
                 if (!get(result, "settings").empty())
                     apply(get(result, "settings"), false, yes(result, "reset"), true);
             });
@@ -362,6 +391,7 @@ struct Card {
                 auto result = visualCall(L"display", request);
                 post(dispatcher, [this, result] {
                     menu = false;
+                    sensor.wake = true;
                     if (!result.empty())
                         action(result);
                 });
@@ -407,8 +437,12 @@ struct Card {
                 return;
             // A background scan is useful for display only. A click from our
             // own active card must return focus before both fresh write checks.
-            if (window.separate && GetForegroundWindow() == window.card && Identity::current(host, true))
-                SetForegroundWindow(host);
+            if (window.separate && GetForegroundWindow() == window.card && Identity::current(host, true) &&
+                SetForegroundWindow(host) && GetForegroundWindow() != host) {
+                // Activation crosses input queues. Give the client a bounded
+                // chance to process it before the mandatory foreground check.
+                SendMessageTimeoutW(host, WM_NULL, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, nullptr);
+            }
             if (host == GetForegroundWindow())
                 refreshMode(op);
             else
@@ -419,6 +453,16 @@ struct Card {
     void paint() {
         auto now = GetTickCount64();
         auto& w = window;
+        if (dockBehindDialog()) {
+            if (GetForegroundWindow() != host)
+                dialogAt = now;
+            return;
+        }
+        // A long menu visit can outlive the last foreground scan. Leave the
+        // inert dock in place briefly while the new reader request completes.
+        if (w.previousDock && now - switchAt < 1200 && now - readAt > 3200 &&
+            Identity::current(host, false))
+            return;
         auto view = text(scan, "view");
         if (host && (!Identity::current(host, w.separate) || now - readAt > 3200)) {
             reset();
@@ -469,6 +513,7 @@ struct Card {
                 post(dispatcher, [this, ok, frame] {
                     painting = false;
                     if (!ok) {
+                        window.releaseDock();
                         redrawAt = GetTickCount64() + 3000;
                         warn("额度窗口暂不可用，请检查更新");
                         return;
@@ -510,9 +555,10 @@ struct Card {
         auto& w = window;
         auto now = GetTickCount64();
         bool visible = IsWindowVisible(w.card) && !IsIconic(w.card);
+        bool switching = w.previousDock && IsWindowVisible(w.previousDock);
         bool shown = reason.empty() && visible;
-        S line = "{\"kind\":\"window\",\"mode\":" + quote(shown ? "visible" : "hidden") +
-                 ",\"nativeVisible\":" + flag(visible) + ",\"detached\":" + flag(w.separate) +
+        S line = "{\"kind\":\"window\",\"mode\":" + quote(switching ? "switching" : shown ? "visible" : "hidden") +
+                 ",\"nativeVisible\":" + flag(visible || switching) + ",\"detached\":" + flag(w.separate) +
                  ",\"preview\":" + flag(w.preview) + ",\"data\":" + data;
         if (!shown)
             line += ",\"reason\":" + quote(reason);

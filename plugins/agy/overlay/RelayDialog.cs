@@ -52,7 +52,8 @@ internal abstract class RelayDialog : Form {
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.None;
         StartPosition=FormStartPosition.CenterScreen;
-        ShowIcon=false; MaximizeBox=MinimizeBox=false;
+        Icon=TrayHost.ProductIcon;
+        MaximizeBox=MinimizeBox=false;
         BackColor=palette.Surface;
         ForeColor=ink;
         DoubleBuffered=true;

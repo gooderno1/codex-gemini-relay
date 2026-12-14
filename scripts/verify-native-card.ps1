@@ -45,6 +45,10 @@ public static class RelayTestWindow {
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window,int relation);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window,int message,IntPtr w,IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+  [DllImport("user32.dll")] public static extern int GetSystemMetricsForDpi(int metric,uint dpi);
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h,out Rect rect);
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref Point point);
   [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
@@ -82,10 +86,42 @@ public static class RelayTestWindow {
     for(int i=0;i<25&&GetForegroundWindow()!=h;i++)System.Threading.Thread.Sleep(20);
     if(GetForegroundWindow()!=h)throw new Exception("Card did not take focus");
   }
-  public static void ChooseDock(IntPtr menu,bool tray) {
+  // Observe both HWNDs from outside the card process, including the time
+  // when the popup is active and settings are being saved synchronously.
+  public sealed class Transition : IDisposable {
+    readonly System.Threading.Thread thread;
+    volatile bool done;
+    public int Samples, Missed;
+    public Transition(int process) {
+      IntPtr owner=GetWindow(Find(process,"","CodexAgyQuota"),4);
+      if(owner==IntPtr.Zero)throw new Exception("Docked card has no owner");
+      thread=new System.Threading.Thread(()=>{
+        while(!done){
+          bool visible=false;
+          EnumWindows(delegate(IntPtr h,IntPtr data){
+            if(h==owner)return false;
+            int id;GetWindowThreadProcessId(h,out id);
+            if(id==process&&IsWindowVisible(h)&&!IsIconic(h)){
+              var b=new StringBuilder(64);
+              GetClassName(h,b,b.Capacity);
+              if(b.ToString()=="CodexAgyQuota"){visible=true;return false;}
+            }
+            return true;
+          },IntPtr.Zero);
+          Samples++;
+          if(!visible)Missed++;
+          System.Threading.Thread.Sleep(8);
+        }
+      });
+      thread.IsBackground=true;
+      thread.Start();
+    }
+    public void Dispose(){done=true;thread.Join();}
+  }
+  public static void ChooseMode(IntPtr menu,bool tray,bool detach) {
     Rect r;
     if(!GetClientRect(menu,out r))throw new Exception("Missing menu");
-    var point=(IntPtr)(r.right/2+65536*(r.bottom/(tray?2:4)));
+    var point=(IntPtr)(r.right/2+65536*(tray?r.bottom/2:r.bottom*(detach?3:1)/4));
     foreach(int m in new[]{512,513,514})PostMessage(menu,m,(IntPtr)(m==513?1:0),point);
   }
   public static void ClickChild(IntPtr dialog,string text) {
@@ -148,11 +184,57 @@ function Wait-Docked {
     !$s.detached -and $s.modeAvailable -and $s.foregroundMatches -and $s.ownerMatches -and $s.aboveOwner -and $s.clickThrough
   }
 }
-function Test-DetachedFocus {
-  $card.StandardInput.WriteLine('detach')
-  $null=Wait-CardState 'unpinned standalone above Codex' {param($s)
-    $s.detached -and $s.modeAvailable -and $s.foregroundMatches -and $s.aboveOwner -and !$s.ownerMatches -and !$s.systemTopmost
+function Test-RelayIcons([IntPtr]$window,[switch]$NativeCard) {
+  foreach ($size in 0,1) {
+    $handle=[RelayTestWindow]::SendMessage($window,0x7f,$size,0)
+    if(!$handle){throw "Missing window icon $size"}
+    $icon=[Drawing.Icon]::FromHandle($handle)
+    $bitmap=$icon.ToBitmap()
+    try {
+      $metric=if($size){11}else{49}
+      $expected=[RelayTestWindow]::GetSystemMetricsForDpi($metric,[RelayTestWindow]::GetDpiForWindow($window))
+      if($NativeCard -and $bitmap.Width -ne $expected){throw "Expected a $expected px icon, got $($bitmap.Width)"}
+      $blue=0
+      $green=0
+      for($y=0;$y -lt $bitmap.Height;$y++){
+        for($x=0;$x -lt $bitmap.Width;$x++){
+          $p=$bitmap.GetPixel($x,$y)
+          if($p.A -lt 150 -or $p.R -gt 75){continue}
+          if($p.B -gt 200 -and $p.G -lt 120){$blue++}
+          if($p.G -gt 170 -and $p.B -gt 130){$green++}
+        }
+      }
+      $minPixels=$bitmap.Width*$bitmap.Height/20
+      if($blue -lt $minPixels -or $green -lt $minPixels -or $bitmap.GetPixel(0,0).A -gt 20){
+        throw "Unexpected Relay icon, blue $blue, teal $green"
+      }
+      Write-Host "Passed Relay icon $size ($($bitmap.Width) px, blue $blue, teal $green)"
+    } finally {$bitmap.Dispose();$icon.Dispose()}
   }
+}
+function Test-DetachedFocus([int]$menuMs=450,[switch]$FromSettings) {
+  $watch=[RelayTestWindow+Transition]::new($card.Id)
+  try {
+    if($FromSettings){
+      Invoke-CardButton '窗口设置'
+      $dialog=Find-FixtureView '窗口设置'
+      [RelayTestWindow]::ClickChild($dialog,'独立窗口')
+      Start-Sleep -Milliseconds $menuMs
+      [RelayTestWindow]::ClickChild($dialog,'保存')
+    }else{
+      Invoke-CardButton '显示方式'
+      $menu=Find-FixtureView
+      Start-Sleep -Milliseconds $menuMs
+      [RelayTestWindow]::ChooseMode($menu,$false,$true)
+    }
+    $null=Wait-CardState 'unpinned standalone above Codex' {param($s)
+      $s.detached -and $s.modeAvailable -and $s.foregroundMatches -and $s.aboveOwner -and !$s.ownerMatches -and !$s.systemTopmost
+    }
+  } finally {$watch.Dispose()}
+  if($watch.Missed -or $watch.Samples -lt 10){throw "Card not visible in $($watch.Missed) of $($watch.Samples) samples"}
+  $entryPoint=if($FromSettings){'settings'}else{'menu'}
+  Write-Host "Passed continuous visibility across $entryPoint and detach ($($watch.Samples) samples)"
+  if([RelayTestWindow]::Find($card.Id,'Codex · 订阅额度','CodexAgyQuota') -ne [IntPtr]::Zero){throw 'Dock still visible after detach'}
   $h=[RelayTestWindow]::Find($card.Id,'Codex Gemini Relay','CodexAgyQuota')
   [RelayTestWindow]::ClickBody($h)
   # Wait through the next scan and heartbeat, not just the initial stale frame.
@@ -171,9 +253,9 @@ try {
     $null=Wait-CardState 'fixture switch rechecks foreground and header' {param($s) $s.modeActive -and $s.foregroundMatches}
     [RelayTestWindow]::ClickBody([RelayTestWindow]::Find($card.Id,'Codex Gemini Relay','CodexAgyQuota'))
     Invoke-CardButton '显示方式'
-    [RelayTestWindow]::ChooseDock((Find-FixtureView),$false)
+    [RelayTestWindow]::ChooseMode((Find-FixtureView),$false,$false)
     Wait-Docked
-    Test-DetachedFocus
+    Test-DetachedFocus -menuMs 3600
     Invoke-CardButton '窗口设置'
     $dialog=Find-FixtureView '窗口设置'
     $null=Wait-CardState 'background chat stays identified and read only' {param($s) $s.modeAvailable -and $s.modeReadOnly}
@@ -181,6 +263,7 @@ try {
     [RelayTestWindow]::ClickChild($dialog,'保存')
     Wait-Docked
     if((Get-Content -Raw -LiteralPath (Join-Path $lab 'window.json')|ConvertFrom-Json).detached){throw 'settings did not persist docking'}
+    Test-DetachedFocus -FromSettings -menuMs 3600
   }
   $card.StandardInput.WriteLine('{"resident":false,"top":true,"remember":true,"detached":true,"width":302}')
   $initial=Wait-CardState "standalone, topmost, data" {param($s) $s.detached -and $s.systemTopmost -and $s.paintedAt -and $s.settingsVisible}
@@ -189,6 +272,7 @@ try {
   Invoke-CardButton 'agy 使用说明'
   $null=Wait-CardState 'help closes' {param($s) !$s.helpOpen -and $s.displayVisible}
   $h=[RelayTestWindow]::Find($card.Id,'Codex Gemini Relay','CodexAgyQuota')
+  Test-RelayIcons $h -NativeCard
   if(![RelayTestWindow]::PostMessage($h,0x112,0xF020,0)){throw 'cannot minimize'}
   $null=Wait-CardState 'explicit minimize' {param($s) $s.reason -eq 'minimized' -and !$s.nativeVisible}
   $card.StandardInput.WriteLine('open')
@@ -203,6 +287,7 @@ try {
   $p=Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($exe)) | Where-Object Path -eq $exe | Select-Object -First 1
   $dialog=[RelayTestWindow]::Find($p.Id,'窗口设置','')
   if($dialog -eq [IntPtr]::Zero){throw 'window preferences missing'}
+  Test-RelayIcons $dialog
   $card.StandardInput.WriteLine('settings')
   Start-Sleep -Milliseconds 300
   if($dialog -ne [RelayTestWindow]::Find($p.Id,'窗口设置','')){throw 'shared settings handle'}
@@ -265,7 +350,7 @@ try {
   if($CodexChat){
     $hwnd=[RelayTestWindow]::Find($tray.Id,'','CodexGeminiRelayTray')
     if(!$hwnd -or ![RelayTestWindow]::PostMessage($hwnd,0x8004,1,0x205)){throw 'cannot open tray menu'}
-    [RelayTestWindow]::ChooseDock((Find-FixtureView),$true)
+    [RelayTestWindow]::ChooseMode((Find-FixtureView),$true,$false)
     for($i=0;$i -lt 40;$i++){
       Start-Sleep -Milliseconds 200
       $s=Read-FixtureTray
