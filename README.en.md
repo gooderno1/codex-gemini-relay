@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.7.2`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.8.0`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -22,9 +22,9 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 0.7.2 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 0.8.0 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.7.2 release notes](docs/RELEASE-0.7.2.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.8.0 release notes](docs/RELEASE-0.8.0.md).
 
 ### From macOS Terminal or Windows PowerShell
 
@@ -37,6 +37,7 @@ From the checkout, run `node scripts/install.mjs --check`, then `node scripts/in
    ```powershell
    codex plugin marketplace add .
    codex plugin add agy@codex-agy-local --json
+   codex plugin add agy-hooks@codex-agy-local --json
    node scripts/install-desktop-skill.mjs
    ```
 
@@ -49,9 +50,11 @@ Codex Desktop and the terminal both need a supported Node on PATH. If the termin
 
 Use `/agy` and `/agyoff` in the chat. Ask for the agy and Codex quotas there, or run `npm run quota:panel` and open the printed local URL. Press Ctrl+C to close the panel. The floating card, its switches and sign-in startup are Windows features. Codex handles file operations in restricted Mac chats. When explicitly asked to execute a task itself in a restricted chat, agy has access only to the supplied chat context.
 
-Run `npm run update:agy` to update. To uninstall, send `/agyoff` and run the two Codex plugin removal commands below. Chat state is stored at `~/.local/state/codex-agy/state.sqlite`.
+Run `npm run update:agy` to update. To uninstall, send `/agyoff` and remove both plugins and then the marketplace using the Codex commands below. Chat state is stored at `~/.local/state/codex-agy/state.sqlite`.
 
 ## Update an existing installation
+
+**When migrating from 0.7.2 or earlier, review the three hooks from “agy 接待 Hooks” once.** Codex includes plugin contents in its review. Version 0.8.0 separates the hooks and their runtime code into an independently versioned companion. A main-plugin update leaves that companion in place. If all three hooks are ready, no review is needed. A changed companion or a fresh profile can require review. See the [migration notes](docs/RELEASE-0.8.0.md).
 
 If the 0.4.4 updater reported “Use Node.js 24+ with node:sqlite”, select **重新检查** and install 0.5.2 or later. You can retry from the same checkout even if the previous update downloaded the source. If Node is too old or SQLite is unavailable, install Node.js 24 LTS with built-in SQLite and run `Update.cmd` in the original installation folder.
 
@@ -117,6 +120,7 @@ For a one-off session, run `npm run quota:card -- start --session`. To register 
 ```powershell
 .\scripts\card-startup.ps1 -Remove
 npm run quota:card -- stop
+codex plugin remove agy-hooks@codex-agy-local
 codex plugin remove agy@codex-agy-local
 codex plugin marketplace remove codex-agy-local
 ```

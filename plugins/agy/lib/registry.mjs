@@ -11,7 +11,10 @@ const dataFolder = () =>
     : path.join(homedir(), ".local/state/codex-agy"));
 export function readModeRegistry() {
   const file = path.join(dataFolder(), "state.sqlite");
-  return existsSync(file) ? new DatabaseSync(file,{readOnly:true}) : null;
+  if (!existsSync(file)) return null;
+  const db = new DatabaseSync(file,{readOnly:true});
+  db.exec("PRAGMA busy_timeout=5000");
+  return db;
 }
 export function registry(create = false) {
   const folder = dataFolder(),

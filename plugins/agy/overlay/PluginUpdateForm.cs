@@ -303,7 +303,7 @@ internal sealed class PluginUpdateForm : RelayDialog {
                 default: throw new IOException("无法识别更新结果，请重新检查。");
             }
             if (result.hooks != null && result.hooks.status == "action_required")
-                message.AppendLine("文件 → 新建窗口，再到设置 → Hooks 逐项审阅并启用。");
+                message.AppendLine(result.hooks.hint ?? "文件 → 新建窗口，再到设置 → Hooks 逐项审阅「agy 接待 Hooks」。");
             else if (result.hooks == null || result.hooks.status != "ready")
                 message.AppendLine("未能核验安装目录的 Hooks。请重新检查。");
             else message.AppendLine("当前项目的 Hooks 状态请在额度卡查看。");

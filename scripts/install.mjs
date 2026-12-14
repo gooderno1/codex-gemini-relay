@@ -4,7 +4,8 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { executable, exec, macExecutable } from "../plugins/agy/lib/process.mjs";
 import { subscriptionOnly } from "../plugins/agy/lib/antigravity.mjs";
-import { hookStatus, setupHint } from "../plugins/agy/lib/routing.mjs";
+import { hookPluginId, hookStatus, setupHint } from "../plugins/agy/lib/routing.mjs";
+import hookManifest from "../plugins/agy-hooks/.codex-plugin/plugin.json" with {type:"json"};
 import { runtimeIssue } from "./runtime.mjs";
 import { nativeStatus } from "./install-native.mjs";
 
@@ -13,7 +14,12 @@ const market = "codex-agy-local";
 const plugin = "agy@" + market;
 const desktop = "scripts/install-desktop-skill.mjs";
 const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url)));
-const manual = ["文件 → 新建窗口 / File → New Window", "设置 → Hooks / Settings → Hooks：逐项审阅并启用 3 项 agy Hooks，再在目标聊天复查。"];
+const hookVersion = hookManifest.version;
+export function manualSteps(hooks) {
+  const steps = ["文件 → 新建窗口 / File → New Window"];
+  if (hooks.status !== "ready" && hooks.status !== "not_checked") steps.push(hooks.hint || setupHint);
+  return steps;
+}
 const flags = ["--check", "--dry-run", "--json", "--with-startup", "--skip-verify"];
 const codexHome = () => process.env.CODEX_HOME || path.join(homedir(), ".codex");
 
@@ -52,11 +58,15 @@ async function fileStatus() {
     const basic = /^\s*source\s*=\s*("(?:\\.|[^"\\])*")\s*$/m.exec(entry);
     source = literal?.[1] ?? (basic && JSON.parse(basic[1]));
   }
-  const enabled = configTable(config, "plugins", plugin);
-  const manifest = await optionalText(path.join(codexHome(), "plugins", "cache", market, "agy", version, ".codex-plugin", "plugin.json"));
+  async function component(id, expected) {
+    const enabled = configTable(config, "plugins", id);
+    if (enabled !== null && /^\s*enabled\s*=\s*false\b/m.test(enabled)) return "disabled";
+    const manifest = await optionalText(path.join(codexHome(), "plugins", "cache", market,
+      id.split("@")[0], expected, ".codex-plugin", "plugin.json"));
+    return manifest && JSON.parse(manifest).version === expected && enabled !== null ? "ready" : "needed";
+  }
   return { market: entry === null ? "missing" : await sameRoot(source) ? "ready" : "conflict",
-    plugin: enabled !== null && /^\s*enabled\s*=\s*false\b/m.test(enabled) ? "disabled"
-      : manifest && JSON.parse(manifest).version === version && enabled !== null ? "ready" : "needed" };
+    plugin: await component(plugin, version), hookPlugin: await component(hookPluginId, hookVersion) };
 }
 
 async function findTool(name) {
@@ -89,8 +99,8 @@ export async function install(argv, host = system) {
   const blocked = () => steps.some(s => s.status === "blocked" || s.status === "failed");
   const checking = argv.includes("--check"), preview = argv.includes("--dry-run");
   const mode = checking ? "check" : preview ? "dry-run" : "install";
-  let hooks = {status:"not_checked", hint:"自动接待尚未核验。" + setupHint};
-  const done = () => ({ version, mode, ok: !blocked(), steps, hooks, manualSteps: manual });
+  let hooks = {status:"not_checked", hint:"自动接待尚未核验。"};
+  const done = () => ({ version, hookVersion, mode, ok: !blocked(), steps, hooks, manualSteps: manualSteps(hooks) });
   if (argv.some(arg => !flags.includes(arg)) || (checking && preview)) {
     add("arguments", "blocked", "INVALID_OPTIONS", "Choose at most one of --check and --dry-run. Supported: " + flags.join(", "));
     return done();
@@ -122,14 +132,19 @@ export async function install(argv, host = system) {
       state.market = entry ? await host.sameRoot(entry.root) ? "ready" : "conflict" : "missing";
       if (state.market === "ready") {
         const { installed } = JSON.parse(await host.run(bin.codex, ["plugin", "list", "--marketplace", market, "--json"]));
-        const item = installed.find(p => p.pluginId === plugin && p.installed);
-        state.plugin = item && !item.enabled ? "disabled" : item?.version === version ? "ready" : "needed";
+        const status = (id,expected) => {
+          const item = installed.find(p => p.pluginId === id && p.installed);
+          return item && !item.enabled ? "disabled" : item?.version === expected ? "ready" : "needed";
+        };
+        if (state.plugin !== "disabled") state.plugin = status(plugin,version);
+        if (state.hookPlugin !== "disabled") state.hookPlugin = status(hookPluginId,hookVersion);
       }
     }
     if (state.market === "conflict") add("marketplace", "blocked", "MARKETPLACE_CONFLICT", "This name belongs to another checkout. Keep it intact and choose the intended installation with the user.");
     else add("marketplace", state.market);
     if (state.plugin === "disabled") add("plugin", "blocked", "PLUGIN_DISABLED", "The plugin is disabled. Ask the user whether to enable it.");
     else add("plugin", state.plugin);
+    add("hook-plugin", state.hookPlugin);
   } catch { add("registry", "blocked", "REGISTRY_UNREADABLE", "Inspect the configured marketplace and plugin locally with the Codex CLI before retrying."); }
 
   let entries;
@@ -145,6 +160,8 @@ export async function install(argv, host = system) {
   const actions = [];
   if (state?.market === "missing") actions.push(["register-marketplace", bin.codex, ["plugin", "marketplace", "add", root]]);
   if (state?.plugin !== "ready" || state?.market !== "ready") actions.push(["install-plugin", bin.codex, ["plugin", "add", plugin, "--json"]]);
+  if (state?.hookPlugin === "needed")
+    actions.push(["install-hook-plugin", bin.codex, ["plugin", "add", hookPluginId, "--json"]]);
   if (native) actions.push(["configure-native", process.execPath, ["scripts/install-native.mjs"]]);
   if (entries?.some(s => s !== "ready")) actions.push(["install-desktop", process.execPath, [desktop]]);
   if (argv.includes("--with-startup")) actions.push(["configure-startup", "powershell.exe", ["-NoProfile", "-NonInteractive", "-File", "scripts/card-startup.ps1"]]);
@@ -154,9 +171,10 @@ export async function install(argv, host = system) {
     if (preview) { add(id, "planned"); continue; }
     try {
       await host.run(binary, args);
-      if (id === "install-plugin") {
+      if (id === "install-plugin" || id === "install-hook-plugin") {
+        const [target, expected] = id === "install-plugin" ? [plugin,version] : [hookPluginId,hookVersion];
         const { installed } = JSON.parse(await host.run(bin.codex, ["plugin", "list", "--marketplace", market, "--json"]));
-        if (!installed.some(p => p.pluginId === plugin && p.installed && p.enabled && p.version === version)) throw Error();
+        if (!installed.some(p => p.pluginId === target && p.installed && p.enabled && p.version === expected)) throw Error();
       }
       add(id, "completed");
     } catch { add(id, "failed", "STEP_FAILED", "Inspect this step locally. Resolve the failure and rerun --check before retrying; keep host trust and locks intact."); }
@@ -177,7 +195,8 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     else {
       for (const step of result.steps) console.log([step.id, step.status, step.code, step.remedy].filter(Boolean).join(" | "));
       console.log(result.manualSteps.join("\n"));
-      console.log("自动接待 Hooks | " + result.hooks.status + " | " + (result.hooks.hint || "三项已就绪。发送 /agy 开启本聊天接待。"));
+      console.log("自动接待 Hooks | " + result.hooks.status +
+        (result.hooks.status === "ready" ? " | 三项已就绪。发送 /agy 开启本聊天接待。" : ""));
     }
     if (!result.ok) process.exitCode = 1;
   }

@@ -2,7 +2,7 @@
 
 [简体中文](AI_INSTALL.zh-CN.md) · English
 
-Use this procedure when the user wants to install version **0.7.2** into their current macOS or Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
+Use this procedure when the user wants to install version **0.8.0** into their current macOS or Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
 
 ## Answering “Can I use it now?”
 
@@ -36,11 +36,11 @@ node scripts/install.mjs --check --json
 
 - **Check** reads prerequisites, subscription configuration, local Codex configuration/cache and the four desktop entry files. A missing component that the installer can create is reported as `missing` or `needed`. The check does not authenticate either provider or make a model request.
 - **Dry run** reports the steps that would change the installation. Both preview modes avoid invoking the Codex CLI, which can create temporary state even when listing plugins.
-- **Install** confirms the marketplace with the CLI, registers the checkout if needed, installs `agy@codex-agy-local`, and installs the desktop entries. It runs the entire test suite with the current Node executable. An up-to-date installation skips the copy and registration steps.
-- **Post-check** should show `ready` for marketplace, plugin and desktop entries. Report the test result and manual steps separately. A passing file check cannot verify desktop hook trust, sign-in, quota availability or an actual model response.
+- **Install** confirms the marketplace with the CLI, registers the checkout if needed, installs `agy@codex-agy-local` and the separately versioned `agy-hooks@codex-agy-local`, and installs the desktop entries. An up-to-date companion stays in place. A disabled companion stays disabled. The installer runs the entire test suite with the current Node executable.
+- **Post-check** should show `ready` for marketplace, main plugin, hook companion and desktop entries. Report the test result and manual steps separately. A passing file check cannot verify desktop hook trust, sign-in, quota availability or an actual model response.
 - On Windows the installer stages the bundled x64 runtime and generates local absolute paths for the installed plugin version. Check that `native-entry` is `ready`. If configuration fails, preserve custom manifests and host locks. Keep machine-specific paths out of source control. macOS retains the portable Node entry.
 
-The JSON fields are `version`, `mode`, `ok`, `steps`, `hooks` and `manualSteps`. Each step contains `id`, `status`, `code` and `remedy`. An exit code of 1 or `ok: false` means stop and inspect the failed or blocked step. A successful check with `needed` means that installation can proceed. A successful install has completed the selected actions.
+The JSON fields are `version`, `hookVersion`, `mode`, `ok`, `steps`, `hooks` and `manualSteps`. Each step contains `id`, `status`, `code` and `remedy`. Check `hook-plugin` separately from `plugin`. The two versions can differ. An exit code of 1 or `ok: false` means stop and inspect the failed or blocked step. A successful check with `needed` means that installation can proceed. A successful install has completed the selected actions.
 
 Only add `--with-startup` when the user requests a quota card at Windows sign-in. Use `--skip-verify` if the user elects to skip the test suite, and report the skipped verification.
 
@@ -65,6 +65,6 @@ If an older updater requires Node 24, recheck and install 0.5.2 or later. For `N
 ## Desktop steps for the user
 
 1. Open **File → New Window** in Codex Desktop and select the chat. A new window loads the slash prompts.
-2. Go to **Settings → Hooks** and review the agy hooks for message registration, tool order, and final reply. Hook approval belongs to the user. The installer never edits hook trust, removes locks, enables billing, or starts a model session.
+2. When Codex requests review, go to **Settings → Hooks** and review the hooks under **agy 接待 Hooks** for message registration, tool order and final reply. The first migration from versions through 0.7.2 requires a new review. Skip this step when all three are ready. Hook approval belongs to the user. The installer never edits hook trust, removes locks, enables billing, or starts a model session.
 
 After the review, send `/agy` in a disposable chat to try reception. [English guide](../README.en.md) · [中文说明](../README.md)

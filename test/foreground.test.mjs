@@ -138,7 +138,7 @@ test("hook cache coalesces pending work by project, manual refresh wins even if 
   const first=hookStatus("root-A",slow);
   const shared=hookStatus("root-A",slow);
   const ok={request:async()=>({data:[{hooks:["userPromptSubmit","preToolUse","stop"].map(eventName=>({
-    pluginId:"agy@codex-agy-local",enabled:true,trustStatus:"trusted",eventName
+    pluginId:"agy-hooks@codex-agy-local",enabled:true,trustStatus:"trusted",eventName
   }))}]})};
   assert.equal((await hookStatus("root-B",ok)).status,"ready");
   assert.equal((await hookStatus("root-A",ok,true)).status,"ready");

@@ -7,7 +7,7 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 import { registry, changeFrontdesk, frontdeskMode, modeAt } from "../plugins/agy/lib/registry.mjs";
 import { rootKey } from "../plugins/agy/lib/history.mjs";
-import { route } from "../plugins/agy/hook.mjs";
+import { route } from "../plugins/agy-hooks/hook.mjs";
 
 const id = "10000000-0000-4000-8000-000000000001";
 const other = "10000000-0000-4000-8000-000000000002";

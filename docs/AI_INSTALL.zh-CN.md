@@ -2,7 +2,7 @@
 
 简体中文 · [English](AI_INSTALL.md)
 
-在 macOS 或 Windows 上安装 `0.7.2` 时，助手可以检查环境、注册本地插件市场、安装插件并跑测试。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
+在 macOS 或 Windows 上安装 `0.8.0` 时，助手可以检查环境、注册本地插件市场、安装插件并跑测试。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
 
 ## 回答「现在能用了吗？」
 
@@ -21,7 +21,7 @@ git clone https://github.com/gooderno1/codex-gemini-relay.git
 cd codex-gemini-relay
 ```
 
-确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `0.7.2`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
+确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `0.8.0`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
 
 ## 检查、安装和复查
 
@@ -32,13 +32,15 @@ cd codex-gemini-relay
 | `node scripts/install.mjs --check --json` | 核对操作系统、Node.js、SQLite、Git、两个 CLI、订阅配置和桌面入口。`missing` 或 `needed` 表示组件待安装。 |
 | `node scripts/install.mjs --dry-run --json` | 查看标为 `planned` 的动作。预演只读，不会修改安装状态或发起模型请求。 |
 | `node scripts/install.mjs --json` | 注册市场、安装插件与桌面入口，默认用当前 Node 运行全部测试。重复执行会识别已有组件。 |
-| `node scripts/install.mjs --check --json` | 确认 `marketplace`、`plugin`、`desktop` 都为 `ready`。Hooks 信任状态需另行检查。 |
+| `node scripts/install.mjs --check --json` | 确认 `marketplace`、`plugin`、`hook-plugin`、`desktop` 都为 `ready`。Hooks 信任状态需另行检查。 |
 
 Windows 安装器从仓库将 x64 原生程序复制到当前用户的运行目录，为本版本插件生成本机绝对路径。复查 `native-entry` 为 `ready`。如果 `configure-native` 失败，保留自定义清单和宿主锁，核对本地缓存及运行目录。不要把本机生成的路径提交到源码仓库。macOS 沿用通用 Node 入口。
 
 只有用户要求登录 Windows 时启动额度卡，才加 `--with-startup`。若用户选择 `--skip-verify`，交付时说明跳过了测试。
 
 ## 更新已有安装
+
+从 0.8.0 起，`plugin` 对应主插件，`hook-plugin` 对应独立的 `agy-hooks@codex-agy-local`。两者版本分别见 `version` 与 `hookVersion`，允许不同。只升级主插件时保留已安装的 Hooks。若组件已停用，保留用户选择。安装成功后仍需按目标项目的 `hooks.status` 核验。
 
 从 `codex plugin marketplace list --json` 读取 `codex-agy-local` 的 `root`，在该目录执行 `node scripts/update.mjs --check --json`。只询问版本时，报告 `installed`、`latest` 和 `status`。用户要求更新时，执行 `node scripts/update.mjs --json`。0.4.0 首次升级按[首页的引导](../README.md#更新已安装的插件)取得更新器。
 
@@ -55,6 +57,6 @@ Windows 安装器从仓库将 x64 原生程序复制到当前用户的运行目�
 ## 用户完成桌面设置
 
 1. 首次安装或更新斜杠命令后，打开 **文件 → 新建窗口**，在新窗口选回聊天。
-2. 打开 **设置 → Hooks**，逐项审阅 agy 的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。这一步由用户确认。
+2. 从 0.7.2 或更早版本首次迁移时，打开 **设置 → Hooks**，逐项审阅「agy 接待 Hooks」的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。这一步由用户确认。三项均为 `ready` 时，无需提示再次审阅。
 
 审阅完成后，在一次性聊天发送 `/agy`，再发送普通消息验证接待。在 Mac 上可通过 `npm run quota:panel` 查看额度。[返回中文首页](../README.md)

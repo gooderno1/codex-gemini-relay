@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { rootKey } from "../plugins/agy/lib/history.mjs";
 import { registry, changeFrontdesk, frontdeskMode, claim, saveReply } from "../plugins/agy/lib/registry.mjs";
 import { flow, admit, bindUser, finalReceipt, assignWork, executionEvents, newEvidence, parseDecision, askDecision } from "../plugins/agy/lib/workflow.mjs";
-import { route } from "../plugins/agy/hook.mjs";
+import { route } from "../plugins/agy-hooks/hook.mjs";
 import { hasRoutingHooks, hookStatus } from "../plugins/agy/lib/routing.mjs";
 
 async function fixture(t) {
@@ -92,13 +92,13 @@ test("a later native hook recovers missed intake and excludes a turn started bef
   assert.equal(active.row.phase,"intake");
 });
 test("only the three enabled trusted hooks of the same plugin qualify",()=>{
-  const hooks=["userPromptSubmit","preToolUse","stop"].map(eventName=>({eventName,enabled:true,trustStatus:"trusted",pluginId:"agy@codex-agy-local"}));
+  const hooks=["userPromptSubmit","preToolUse","stop"].map(eventName=>({eventName,enabled:true,trustStatus:"trusted",pluginId:"agy-hooks@codex-agy-local"}));
   assert.equal(hasRoutingHooks([{hooks}]),true);
-  for (const changed of [{enabled:false},{trustStatus:"untrusted"},{pluginId:"other"}])
+  for (const changed of [{enabled:false},{trustStatus:"untrusted"},{trustStatus:"modified"},{pluginId:"other"},{pluginId:"agy@codex-agy-local"}])
     assert.equal(hasRoutingHooks([{hooks:[hooks[0],hooks[1],{...hooks[2],...changed}]}]),false);
 });
 test("readiness distinguishes missing, disabled and unreviewed hooks from an unreadable host", async () => {
-  const pluginId = "agy@codex-agy-local";
+  const pluginId = "agy-hooks@codex-agy-local";
   const hooks = [
     {pluginId, eventName:"userPromptSubmit", enabled:true, trustStatus:"untrusted"},
     {pluginId, eventName:"preToolUse", enabled:false, trustStatus:"trusted"},

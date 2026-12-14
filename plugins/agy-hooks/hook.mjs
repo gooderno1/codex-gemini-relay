@@ -1,10 +1,12 @@
 import { readModeRegistry, registry, frontdeskMode, changeFrontdesk, selectedAt } from "./lib/registry.mjs";
 import { rootKey, sha } from "./lib/history.mjs";
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
+import path from "node:path";
 import { requestedTask } from "./lib/invocation.mjs";
 import { admit, flow, finalReceipt, executionRule, inputBinding } from "./lib/workflow.mjs";
 import { routingReady, setupHint } from "./lib/routing.mjs";
-import { openCodex } from "./lib/process.mjs";
+import { exec, executable, openCodex } from "./lib/process.mjs";
 
 const id = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const context = additionalContext => ({hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext}});
@@ -29,7 +31,18 @@ async function transferError(cwd, thread, turn) {
   return last.error?.message || last.result?.content?.find(v => v.type === "text")?.text || "宿主未准许或未完成本次转交。";
 }
 
-export async function route(input, ready = routingReady, lookupError = transferError, readTurn = hostTurn) {
+// The companion must go quiet when the main plugin has been disabled or
+// removed. Its skill path is used only to recognize an explicit selection.
+export async function enabledSkill(cwd) {
+  const {stdout} = await exec(executable("codex"),
+    ["plugin","list","--marketplace","codex-agy-local","--json"], {cwd, windowsHide:true, timeout:4000});
+  const main = JSON.parse(stdout).installed.find(p => p.pluginId === "agy@codex-agy-local" && p.installed && p.enabled);
+  if (!main || !/^\d+\.\d+\.\d+$/.test(main.version)) return null;
+  return path.join(process.env.CODEX_HOME || path.join(homedir(), ".codex"),
+    "plugins/cache/codex-agy-local/agy", main.version, "skills/agy/SKILL.md");
+}
+
+export async function route(input, ready = routingReady, lookupError = transferError, readTurn = hostTurn, findSkill) {
   const event = input?.hook_event_name;
   if (!["UserPromptSubmit","PreToolUse","Stop"].includes(event) || (input.agent_id && input.agent_id !== input.session_id) ||
       !input.cwd || !id.test(input.session_id) || !id.test(input.turn_id)) return {};
@@ -39,7 +52,11 @@ export async function route(input, ready = routingReady, lookupError = transferE
   try {
     const mode = frontdeskMode(reader,root,input.session_id);
     if (event === "UserPromptSubmit") {
-      const explicit = requestedTask([{type:"text",text:input.prompt || ""}]);
+      const parts = [{type:"text",text:input.prompt || ""}];
+      if (!mode.active && !mode.turn && requestedTask(parts) === null && !parts[0].text.startsWith("[$")) return {};
+      const skill = await findSkill?.(input.cwd);
+      if (skill === null) return {};
+      const explicit = requestedTask(parts,skill);
       if (explicit === "" || explicit?.trim().toLowerCase() === "off")
         return context("处理本聊天的接待开关命令。单独开启用 agy_open，退出用 agy_submit。");
       if (!mode.active && explicit === null) return mode.turn ? context("本聊天的 agy 接待已关闭。普通消息由 Codex 处理。") : {};
@@ -54,18 +71,23 @@ export async function route(input, ready = routingReady, lookupError = transferE
     }
     if (!reader) return {};
     let row = reader.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='frontdesk_flow'").get() ? flow(reader,key) : null;
+    if (!row && !mode.turn) return {};
+    const turnMs = input.turn_id[14] === "7" ? parseInt(input.turn_id.replaceAll("-","").slice(0,12),16) : null;
+    if (!row && turnMs !== null && !mode.active &&
+        reader.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='frontdesk_switches'").get() &&
+        !selectedAt(reader,root,input.session_id,turnMs)) return {};
+    const skill = await findSkill?.(input.cwd);
+    if (skill === null) return {};
     if (!row) {
-      if (!mode.turn) return {};
       // Recover a missed submission callback before allowing a tool or a final.
       // A switch clicked while a turn is already running applies to the next input.
       db = registry();
-      const turnMs = input.turn_id[14] === "7" ? parseInt(input.turn_id.replaceAll("-","").slice(0,12),16) : null;
       if (turnMs !== null && !selectedAt(db,root,input.session_id,turnMs)) return {};
       const current = await readTurn(input.cwd,input.session_id,input.turn_id);
       if (!current) return event === "Stop" ? {continue:false,stopReason:"无法核对此回合的 agy 接单状态。"} : deny("无法核对此回合的 agy 接单状态。");
       if (turnMs === null && !selectedAt(db,root,input.session_id,(current.startedAt ?? Date.now()/1000)*1000)) return {};
       const user = current.items.findLast(i=>i.type==="userMessage");
-      const explicit = user && requestedTask(user.content);
+      const explicit = user && requestedTask(user.content,skill);
       if (!user || explicit === "" || explicit?.trim().toLowerCase() === "off") return {};
       if (!await ready(input.cwd)) return {};
       admit(db,key);
@@ -108,7 +130,7 @@ export async function runHook() {
     let raw = "";
     for await (const chunk of process.stdin) raw += chunk;
     input = JSON.parse(raw);
-    console.log(JSON.stringify(await route(input)));
+    console.log(JSON.stringify(await route(input, routingReady, transferError, hostTurn, enabledSkill)));
   } catch (error) {
     const reason = "agy 接待检查失败。" + error.message;
     const result = input?.hook_event_name === "PreToolUse" ? deny(reason) :

@@ -8,6 +8,7 @@ internal static partial class TrayFixture {
     private static PluginUpdateForm.Hooks HookSample(bool ready) {
         return new PluginUpdateForm.Hooks {
             status=ready?"ready":"action_required",
+            hint=ready?null:"在 Codex 选择「文件 → 新建窗口」，打开「设置 → Hooks」，逐项审阅并启用「agy 接待 Hooks」的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。三项就绪后可发送 /agy 开启接待。",
             checks=new[] {
                 new HookCheck{name="登记本条消息",status="ready"},
                 new HookCheck{name="核对接单与工具顺序",status=ready?"ready":"review_required"},
@@ -181,8 +182,15 @@ internal static partial class TrayFixture {
             result=Response("updated",latest,latest);
             press(install);
             Idle(form,"retry finishes");
-            Check(heading.Text=="已更新至 "+latest && !install.Visible && detail.Text.Contains("新建窗口"),"reload instructions after upgrade");
+            Check(heading.Text=="已更新至 "+latest && !install.Visible && detail.Text.Contains("新建窗口")
+                && !detail.Text.Contains("审阅"),"reload without repeated review when ready");
             Capture(form,"U-updated");
+            result=Response("current",latest,latest,false);
+            result.hooks.hint="请检查「agy 接待 Hooks」组件是否已安装、启用，并在 Codex 新窗口复查。";
+            result.hooks.checks[1].status="missing";
+            press(check);
+            Idle(form,"missing companion");
+            Check(detail.Text.Contains("是否已安装") && !detail.Text.Contains("审阅"),"missing companion needs installation");
             result=Response("ahead",latest,installed);
             press(check);
             Idle(form,"ahead result");

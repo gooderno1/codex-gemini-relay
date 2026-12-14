@@ -21,6 +21,7 @@ for(const name of ["OPENAI_API_KEY","CODEX_API_KEY","CODEX_THREAD_ID","CODEX_AGY
 const invoke=args=>exec(codex,args,{cwd,windowsHide:true,timeout:30000});
 await invoke(["plugin","marketplace","add",repo]);
 await invoke(["plugin","add","agy@codex-agy-local","--json"]);
+await invoke(["plugin","add","agy-hooks@codex-agy-local","--json"]);
 const {prepareWindows,nativeStatus}=await import("./install-native.mjs");
 await prepareWindows();await prepareWindows();
 assert.equal(await nativeStatus(),"ready");

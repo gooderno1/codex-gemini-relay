@@ -56,3 +56,4 @@ jobs:
           NODE
           node scripts/update.mjs --check --json | jq -e '.status == "current" and (.hooks.checks | length == 3)'
           node scripts/update.mjs --json | jq -e '.status == "current"'
+          node scripts/verify-hook-upgrade.mjs

@@ -7,7 +7,7 @@ import { codexPrimary, textInput } from "./codex-primary.mjs";
 import { rootKey } from "../plugins/agy/lib/history.mjs";
 import { registry, frontdeskMode, changeFrontdesk } from "../plugins/agy/lib/registry.mjs";
 import { flow, finalReceipt, inputBinding } from "../plugins/agy/lib/workflow.mjs";
-import { hasRoutingHooks } from "../plugins/agy/lib/routing.mjs";
+import { hasRoutingHooks, hookPluginId } from "../plugins/agy/lib/routing.mjs";
 import { subscriptionOnly } from "../plugins/agy/lib/antigravity.mjs";
 
 // The host supplies these two tools only in this disposable chat. They access two
@@ -78,7 +78,7 @@ async function ask(label, prompt) {
 }
 try {
   const {data}=await chat.rpc.request("hooks/list",{threadId:chat.threadId});
-  report.hooks=data.flatMap(d=>d.hooks).filter(h=>h.pluginId==="agy@codex-agy-local").map(h=>({event:h.eventName,trust:h.trustStatus,enabled:h.enabled}));
+  report.hooks=data.flatMap(d=>d.hooks).filter(h=>h.pluginId===hookPluginId).map(h=>({event:h.eventName,trust:h.trustStatus,enabled:h.enabled}));
   const ready=hasRoutingHooks(data);
   const explicit=process.argv.includes("--explicit");
   if (!explicit && !ready) throw Error("宿主尚未信任完整的 agy 接待 hooks。可用 --explicit 单独验收真实交办。");

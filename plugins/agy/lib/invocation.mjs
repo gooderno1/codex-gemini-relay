@@ -12,7 +12,7 @@ export function userText(parts) {
   return parts.filter(p => p.type === "text").map(p => p.text).join("\n");
 }
 
-function isOwnSkill(value) {
+function isOwnSkill(value, pluginSkill) {
   try {
     const filename = value.startsWith("file://") ? fileURLToPath(value) : value;
     if (!path.isAbsolute(filename)) return false;
@@ -20,7 +20,7 @@ function isOwnSkill(value) {
       process.platform === "win32"
         ? path.toNamespacedPath(path.normalize(f)).toLowerCase()
         : path.normalize(f);
-    return [skillFile, path.join(homedir(), ".agents/skills/agy/SKILL.md")]
+    return [pluginSkill, path.join(homedir(), ".agents/skills/agy/SKILL.md")]
       .some(known => normalize(filename) === normalize(known));
   } catch {
     return false;
@@ -28,7 +28,7 @@ function isOwnSkill(value) {
 }
 
 // A reference to the skill in normal prose is not a request to run it.
-export function requestedTask(parts) {
+export function requestedTask(parts, pluginSkill = skillFile) {
   const text = userText(parts);
   if (text.trim() === "/agyoff") return "off";
   // The desktop expands the selected prompt and its argument on separate lines.
@@ -40,8 +40,8 @@ export function requestedTask(parts) {
     /^\[\$(?:agy:)?agy\]\(([^\r\n]+?\/SKILL\.md|[^\r\n]+?\\SKILL\.md)\)(?=$|\s)/iu.exec(
       text,
     );
-  if (mention && isOwnSkill(mention[1]))
+  if (mention && isOwnSkill(mention[1], pluginSkill))
     return text.slice(mention[0].length).trimStart();
-  if (parts.some((p) => p.type === "skill" && isOwnSkill(p.path))) return text;
+  if (parts.some((p) => p.type === "skill" && isOwnSkill(p.path, pluginSkill))) return text;
   return null;
 }

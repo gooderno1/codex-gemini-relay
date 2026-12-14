@@ -6,25 +6,31 @@ import { mkdtemp, mkdir, writeFile, readdir } from "node:fs/promises";
 import { promisify } from "node:util";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { install } from "../scripts/install.mjs";
+import { install, manualSteps } from "../scripts/install.mjs";
 import pkg from "../package.json" with {type:"json"};
+import hooks from "../plugins/agy-hooks/.codex-plugin/plugin.json" with {type:"json"};
 
 function fixture(overrides = {}) {
-  let registered = false, installed = false, copied = false;
+  let registered = false, installed = false, hooksInstalled = false, copied = false;
   const writes = [];
   const host = {
     platform: "win32", node: "24.0.0", sqlite: async () => {}, subscription: async () => {},
     hookStatus: async () => ({status:"action_required", hint:"设置 → Hooks"}),
     findTool: async name => name, sameRoot: async () => true,
-    fileStatus: async () => ({ market: registered ? "ready" : "missing", plugin: installed ? "ready" : "needed" }),
+    fileStatus: async () => ({ market: registered ? "ready" : "missing", plugin: installed ? "ready" : "needed",
+      hookPlugin: hooksInstalled ? "ready" : "needed" }),
     async run(binary, args) {
       const command = args.join(" ");
       if (command.endsWith("--inspect")) return JSON.stringify(Array(4).fill(copied ? "ready" : "missing"));
       if (command === "plugin marketplace list --json") return JSON.stringify({ marketplaces: registered ? [{ name: "codex-agy-local", root: "fixture" }] : [] });
-      if (command === "plugin list --marketplace codex-agy-local --json") return JSON.stringify({ installed: installed ? [{ pluginId: "agy@codex-agy-local", installed: true, enabled: true, version: pkg.version }] : [] });
+      if (command === "plugin list --marketplace codex-agy-local --json") return JSON.stringify({ installed: [
+        { pluginId: "agy@codex-agy-local", installed, enabled: true, version: pkg.version },
+        { pluginId: "agy-hooks@codex-agy-local", installed: hooksInstalled, enabled: true, version: hooks.version }
+      ] });
       writes.push(command);
       if (command.startsWith("plugin marketplace add ")) registered = true;
-      else if (command.startsWith("plugin add ")) installed = true;
+      else if (command.startsWith("plugin add agy-hooks@")) hooksInstalled = true;
+      else if (command.startsWith("plugin add agy@")) installed = true;
       else if (command === "scripts/install-desktop-skill.mjs") copied = true;
       else if (command === "--test test/*.test.mjs") assert.equal(binary, process.execPath);
       else if (!command.endsWith("card-startup.ps1")) assert.fail("unexpected write");
@@ -49,19 +55,46 @@ test("check and dry-run report without writes; dry-run lists optional startup on
   assert.deepEqual(writes, []);
 });
 
-test("apply and reapply: one registration, one plugin install, one copy; default verification on each run", async () => {
+test("apply and reapply register both components once and verify each run", async () => {
   const { host, writes } = fixture();
   const installed = await install([], host);
   assert.ok(installed.ok);
   assert.equal(installed.hooks.status, "action_required");
   assert.ok((await install([], host)).ok);
-  assert.equal(writes.length, 5);
-  assert.deepEqual(writes.slice(1), ["plugin add agy@codex-agy-local --json", "scripts/install-desktop-skill.mjs", "--test test/*.test.mjs", "--test test/*.test.mjs"]);
+  assert.equal(writes.length, 6);
+  assert.deepEqual(writes.slice(1), ["plugin add agy@codex-agy-local --json", "plugin add agy-hooks@codex-agy-local --json",
+    "scripts/install-desktop-skill.mjs", "--test test/*.test.mjs", "--test test/*.test.mjs"]);
   const optIn = await install(["--with-startup", "--skip-verify"], host);
   assert.ok(optIn.ok);
   assert.ok(writes.at(-1).endsWith("card-startup.ps1"));
   assert.equal(optIn.manualSteps.length, 2);
-  assert.ok(writes.every(s => !s.includes("hooks")));
+  assert.ok(writes.every(s => !/trust|hooks\//.test(s)));
+});
+
+test("a release of the main plugin preserves both current and disabled hook packages", async () => {
+  for (const enabled of [true,false]) {
+    const {host,writes}=fixture();
+    await install([],host);
+    writes.length=0;
+    const run=host.run;
+    host.run=async (binary,args)=>{
+      const result=await run(binary,args);
+      if (args[1]!=="list") return result;
+      const {installed}=JSON.parse(result);
+      if(!writes.length) installed[0].version="0.7.2";
+      installed[1].enabled=enabled;
+      return JSON.stringify({installed});
+    };
+    const result=await install(["--skip-verify"],host);
+    assert.equal(result.ok,true);
+    assert.equal(result.steps.find(s=>s.id==="hook-plugin").status, enabled?"ready":"disabled");
+    assert.deepEqual(writes,["plugin add agy@codex-agy-local --json"]);
+  }
+});
+
+test("ready and unchecked installations do not instruct the user to review again", () => {
+  for (const status of ["ready","not_checked"]) assert.doesNotMatch(manualSteps({status}).join(" "),/Hooks|审阅/);
+  assert.match(manualSteps({status:"action_required"}).join(" "),/agy 接待 Hooks/);
 });
 
 test("SQLite-capable runtimes verify the full suite without npm", async () => {

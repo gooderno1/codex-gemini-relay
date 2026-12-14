@@ -10,6 +10,14 @@ npm test
 
 The suite exercises reception and exit, project and chat isolation, execution mode selection, restrictions on scoped files, quota formatting, and reconciliation after a lost acknowledgement.
 
+## Hook package and upgrade checks
+
+Run `node scripts/verify-hook-upgrade.mjs` with an installed Codex CLI. The fixture uses a temporary profile, marketplace and checkout. It migrates a legacy package, retries the installation, upgrades only the main plugin, then upgrades the hook companion. It reads `hooks/list` after each step. The three keys and full hashes must survive a main-only update. Changing the hook package must change all three hashes. The fixture also removes the disposable main plugin and checks that the companion detects its absence. It never writes trust decisions. The macOS workflow runs this check on both architectures.
+
+For a live installation check, use `node scripts/install.mjs --check-hooks --json` in the target project. Confirm actual review status separately. Fresh profiles should require review. Only the user can approve the three hooks. After a user-approved install, repeat the check after a main-only upgrade and verify all three remain ready.
+
+The `agy-hooks` package includes its own reviewed dependency snapshot. Its entry point reads the main plugin's enabled state and skill path, without importing or executing code from that plugin. Keep normal app releases out of `plugins/agy-hooks/`. If a shared hook dependency changes, review the change, run `node scripts/package-hooks.mjs --sync` and increment the companion's own manifest version. Run `node scripts/package-hooks.mjs` to compare the bundled copies. The installer never regenerates the snapshot. The main plugin, package, MCP service and UI continue to use the application version.
+
 ## macOS
 
 The [macOS workflow](../.github/workflows/macos.yml) runs the suite on Apple Silicon and Intel. It uses a temporary home directory, a checkout with spaces in the path and a local Git remote. The installer registers the marketplace with the Codex CLI. The job loads the cached MCP server and runs both updater modes. A stand-in at the default agy path exercises discovery.
