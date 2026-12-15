@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.8.1`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.8.2`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -22,9 +22,9 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 0.8.1 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 0.8.2 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.8.1 release notes](docs/RELEASE-0.8.1.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.8.2 release notes](docs/RELEASE-0.8.2.md).
 
 ### From macOS Terminal or Windows PowerShell
 
@@ -54,7 +54,7 @@ Run `npm run update:agy` to update. To uninstall, send `/agyoff` and remove both
 
 ## Update an existing installation
 
-**0.8.1 updates the three hooks in “agy 接待 Hooks”.** Open **File → New Window → Settings → Hooks** and review any pending entries. If all three are ready, no review is needed. Main-only updates keep the independently versioned companion introduced in 0.8.0. See the [release notes](docs/RELEASE-0.8.1.md).
+**0.8.2 restores local file access in agy full execution mode when you resubmit a task after an interruption.** This release updates only the main plugin. The “agy 接待 Hooks” companion stays at 0.8.1. Open **File → New Window** in Codex to load the update. If all three hooks are ready, no further review is needed. See the [release notes](docs/RELEASE-0.8.2.md).
 
 If the 0.4.4 updater reported “Use Node.js 24+ with node:sqlite”, select **重新检查** and install 0.5.2 or later. You can retry from the same checkout even if the previous update downloaded the source. If Node is too old or SQLite is unavailable, install Node.js 24 LTS with built-in SQLite and run `Update.cmd` in the original installation folder.
 

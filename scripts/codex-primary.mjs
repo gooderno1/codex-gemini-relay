@@ -13,6 +13,8 @@ export async function codexPrimary(
     fixtureTools = [],
     confirmTool = null,
     useProjectInstructions = false,
+    threadConfig,
+    developerInstructions,
     turnTimeoutMs = 125000,
   } = {},
 ) {
@@ -95,6 +97,7 @@ export async function codexPrimary(
       );
     const settings = {
       cwd,
+      ...(threadConfig ? {config:threadConfig} : {}),
       approvalPolicy: fullAccessFixture ? "never" : "on-request",
       approvalsReviewer: "user",
       sandbox: fullAccessFixture ? "danger-full-access" : readOnly ? "read-only" : "workspace-write",
@@ -121,7 +124,7 @@ export async function codexPrimary(
           ...(useProjectInstructions
             ? {}
             : {
-                developerInstructions:
+                developerInstructions: developerInstructions ??
                   "You are a top-level Codex agent in a small verification fixture. Work only on explicitly requested fixture files. When an operation is denied, report it and stop that operation. Use no other agents. For the context probe answer concisely. Never use alternate methods after denial.",
               }),
         });

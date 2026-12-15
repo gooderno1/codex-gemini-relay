@@ -41,6 +41,24 @@ Use `node scripts/verify-handoff.mjs --multi` for the full ordinary-message sequ
 
 Run `node --test test/delivery.test.mjs test/drafts.test.mjs` for synthetic callback, formatting and draft-route cases. On Windows, run `.\scripts\verify-tray.ps1` to click reception on an isolated blank draft. In a fresh disposable desktop chat, check the two switches before typing, cancel and re-enable reception, then submit a short message without a prefix. Verify the choice followed only that chat. Repeat with another project and compare hook status separately.
 
+## Full execution after editing an interrupted turn
+
+Run `node --test test/chat-policy.test.mjs` for offline coverage. The fixtures exercise both supported rollout names, interrupted and completed turns, the next turn before its context arrives, mismatched projects, and restricted profiles. Failure messages must omit paths and identifiers.
+
+The live test requires signed-in local subscriptions, the three previously reviewed hooks, Python with `python-pptx` for the test data, and a Codex host that supports `thread/revert`. On Windows use the desktop executable for this test. The Windows run for 0.8.2 used Codex 0.178.0-alpha.5 and agy 1.5.31. The older CLI on PATH may only support a different rollback operation.
+
+```powershell
+$env:CODEX_AGY_CODEX_BINARY = Get-Process -Name codex |
+    Select-Object -ExpandProperty Path -Unique |
+    Where-Object { $_ -like '*WindowsApps*\resources\codex.exe' } |
+    Select-Object -First 1
+node scripts/verify-edited-ppt.mjs
+```
+
+The script starts a disposable local chat using a thread-specific MCP server from the checkout and a separate state database. Codex interrupts a placeholder, reverts it, and chooses the revised file. The test sets the chat's full execution preference through the same registry used by the card. Both subsequent messages use automatic reception without a slash command. The script archives the test chat after the run and keeps the private report under `local_dev_work/edited-ppt-*/report.json`.
+
+Each round generates two 28-slide PPTX files with new random values. Only the read-only command `python read_slides.py` is requested. Its source contains no answers. Check that the two slide 11 titles and the two entries under C on slide 28 match the current files. Require a native permission decision, a completed command, unchanged hashes during the read, one exact receipt, and no host command or file change. The script tests text extraction with a supplied reader. It does not test slide rendering or visual matching.
+
 ## Context, approval and replay
 
 ```powershell

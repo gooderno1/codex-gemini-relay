@@ -6,7 +6,7 @@ import { askWithHistory } from "./replay.mjs";
 import { requestedTask, modeText, userText } from "./invocation.mjs";
 import { admit, bindUser, inputBinding, flow, finalReceipt, askDecision, intakePrompt, selfPrompt, reviewPrompt, workView, assignWork, executionEvents, newEvidence } from "./workflow.mjs";
 import { hookStatus, routingReady, setupHint } from "./routing.mjs";
-import { policyMode, readTurnPolicy } from "./chat-policy.mjs";
+import { inspectTurnPolicy, policyMode, readTurnPolicy } from "./chat-policy.mjs";
 import { scopedFile, scopedTarget } from "./scoped-files.mjs";
 
 const notice = (text) => ({ kind: "notice", text });
@@ -143,7 +143,8 @@ export async function submit(cwd, metadata, openPage = false, review = null, dis
         evidence.slice(-8).map(e => JSON.stringify(e).slice(0,4000)).join("\n");
     }
     const freshPolicy = () => readTurnPolicy(rollout,thread,turn,cwd);
-    const context = await freshPolicy(), modePolicy = policyMode(context);
+    const {context, reason} = await inspectTurnPolicy(rollout,thread,turn,cwd);
+    const modePolicy = policyMode(context);
     const attempt = [...key,hash,review?.workId || ""];
     if (db.prepare("SELECT 1 FROM native_attempts WHERE root=? AND thread=? AND turn=? AND user_hash=? AND work=?").get(...attempt))
       throw new Error("本轮已有原生执行记录，已停止重放，以免重复修改。");
@@ -216,7 +217,12 @@ export async function submit(cwd, metadata, openPage = false, review = null, dis
       if (self) {
         instructions = selfPrompt + "\n当前用户任务\n" + task;
         if (scoped) instructions += '\n本轮只有 agy 专用文本文件接口。调用时只输出 {"agy_file":{"op":"read","path":"文件名"}} 或 {"agy_file":{"op":"write","path":"文件名","text":"完整新内容"}}。可给绝对路径，接口按本聊天权限核验。脚本和其他宿主工具在本模式不可用。';
-        else if (!native) instructions += "\n当前入口没有本地执行工具，仅可使用聊天中已有的资料。";
+        else if (!native) {
+          const cause = reason || (!dispatch ? "当前入口无法接收本地工具的审批请求。" :
+            "当前平台不支持此权限配置下的受限文件操作。");
+          instructions += "\n本轮只能使用聊天中已有的资料。涉及本地操作时，请在回复中原样说明以下原因，不猜测用户设置或要求扩大权限。\n" +
+            cause + "本轮未启用 agy 本地工具。";
+        }
       }
       if (native || scoped)
         db.prepare("INSERT INTO native_attempts(root,thread,turn,user_hash,work) VALUES(?,?,?,?,?)").run(...attempt);
