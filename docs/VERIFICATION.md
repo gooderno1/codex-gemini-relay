@@ -10,6 +10,20 @@ npm test
 
 The suite exercises reception and exit, project and chat isolation, execution mode selection, restrictions on scoped files, quota formatting, and reconciliation after a lost acknowledgement.
 
+## Media limit and recovery
+
+Run these checks with the three installed Hooks ready. Each uses a real Codex app-server with a disposable chat, a separate registry and full execution selected for that chat. Keep the generated evidence under the ignored `local_dev_work` directory.
+
+```powershell
+node scripts/verify-media-recovery.mjs
+node scripts/verify-media-recovery.mjs --live
+node scripts/verify-media-recovery.mjs --live --installed
+```
+
+The first command simulates an ACP peer that sends a media warning and ends the turn normally. It checks the exact sequence of prompts and sessions. The second uses the local agy subscription and repeats the public plugin icon in a disposable session until the prompt exceeds 24 MiB. It then connects that session to the test chat. Expect one error receipt, a different session that recovers the original random code and a third reply with the new code from that same session. No hook trust settings are changed.
+
+The third command runs the live scenario against the registered plugin instead of starting the server from the checkout. The unit tests also cover a write before the error, repeated submission and review, stale leases, interrupted recovery and two consecutive legacy failures. Run `node scripts/verify-edited-ppt.mjs --native` on Windows to check ordinary document reads in the native worker.
+
 ## Hook package and upgrade checks
 
 On Windows, run `node scripts/verify-native-upgrade.mjs` with the local Git tag `v0.8.2` available. The script uses the original installer in an isolated profile, opens a native connection and waits for the worker to exit. It upgrades the checkout, simulates a missing compatibility entry, reinstalls and advances to a second synthetic version. The original pipe, the first snapshot and a fresh connection must all read both HTML resources and call `agy_status` after worker exit. The two snapshots must serve their respective page markers. Tool discovery alone reads only the static catalog. No sign-in, model call or hook approval is required.

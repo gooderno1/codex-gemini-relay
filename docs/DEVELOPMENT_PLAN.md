@@ -9,6 +9,7 @@
 | Execution | Codex handles the default work order. A per-chat switch or explicit one-turn request selects agy execution. | Run the same fixture in default, full and restored-default modes. Compare the executor, output file and final reply. |
 | Review | agy reviews the work report and applicable tool records. | Requests for additional work continue in the same user turn. Count all final messages. A displayed result never triggers a full replay. Recover a confirmed missing message at most once. |
 | Recovery | Retain the pending invocation across host waits. Look for recorded effects after a disconnect. | Interrupted acknowledgement must not cause a completed write to be replayed. |
+| Media limit | Deliver the executor warning as a final error receipt. Detach the failed agy session in its own chat and fetch old images on demand. | Verify one visible failure, a fresh session on the next input and reuse on the third input. A cached failure must never repeat a write. |
 | Quota card | Position the overlay using recognizable foreground desktop controls. | Expanding the right sidebar or an image hides the overlay. Returning to the chat restores it without moving keyboard focus. |
 
 The [verification guide](VERIFICATION.md) gives the corresponding commands. The [runtime boundaries](PHASE-1-2.md) describe what those checks establish.

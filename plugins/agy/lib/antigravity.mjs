@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { executable, Rpc } from "./process.mjs";
 import { watchSilence } from "./prompt-wait.mjs";
+import { checkAgyResponse, mediaFailure } from "./turn-errors.mjs";
 import { version } from "./version.mjs";
 
 export async function subscriptionOnly() {
@@ -145,12 +146,15 @@ export async function openAgy(
             stopped.promise,
           ]);
           const text = activeMessages.join("");
+          checkAgyResponse(text);
           if (result.stopReason !== "end_turn" || !text.trim())
             throw new Error(
               "Incomplete Antigravity turn: " + result.stopReason,
             );
           return text;
         } catch (error) {
+          const media = mediaFailure(error.message);
+          if (media) throw media;
           if (rpc.closed && !error.code && /Protocol (output closed|process (?:exited|closed))/.test(error.message))
             error.code = "AGY_PROMPT_DISCONNECTED";
           throw error;
@@ -164,6 +168,6 @@ export async function openAgy(
     };
   } catch (error) {
     await rpc.close();
-    throw error;
+    throw mediaFailure(error.message) ?? error;
   }
 }
