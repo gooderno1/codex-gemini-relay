@@ -12,6 +12,10 @@ The suite exercises reception and exit, project and chat isolation, execution mo
 
 ## Hook package and upgrade checks
 
+On Windows, run `node scripts/verify-native-upgrade.mjs` with the local Git tag `v0.8.2` available. The script uses the original installer in an isolated profile, opens a native connection and waits for the worker to exit. It upgrades the checkout, simulates a missing compatibility entry, reinstalls and advances to a second synthetic version. The original pipe, the first snapshot and a fresh connection must all read both HTML resources and call `agy_status` after worker exit. The two snapshots must serve their respective page markers. Tool discovery alone reads only the static catalog. No sign-in, model call or hook approval is required.
+
+For a signed-in check, pass `--native` to `scripts/verify-edited-ppt.mjs` on Windows using the same prerequisites as the edited-message test below. This selects the bundled bridge, an isolated worker snapshot and its generated catalog for both ordinary messages. The default still tests the portable entry.
+
 Run `node scripts/verify-hook-upgrade.mjs` with an installed Codex CLI. The fixture uses a temporary profile, marketplace and checkout. It migrates a legacy package, retries the installation, upgrades only the main plugin, then upgrades the hook companion. It reads `hooks/list` after each step. The three keys and full hashes must survive a main-only update. Changing the hook package must change all three hashes. The fixture also removes the disposable main plugin and checks that the companion detects its absence. It never writes trust decisions. The macOS workflow runs this check on both architectures.
 
 For a live installation check, use `node scripts/install.mjs --check-hooks --json` in the target project. Confirm actual review status separately. Fresh profiles should require review. Only the user can approve the three hooks. After a user-approved install, repeat the check after a main-only upgrade and verify all three remain ready.

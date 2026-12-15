@@ -1,3 +1,7 @@
+import path from "node:path";
+import { homedir } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
+import { version } from "./version.mjs";
 import { rootKey, sha, taskSnapshot } from "./history.mjs";
 import { registry, claim, renewLease, saveReply, frontdeskMode, modeAt, changeFrontdesk, bindFrontdeskSession, admitted } from "./registry.mjs";
 import { openCodex } from "./process.mjs";
@@ -10,6 +14,33 @@ import { inspectTurnPolicy, policyMode, readTurnPolicy } from "./chat-policy.mjs
 import { scopedFile, scopedTarget } from "./scoped-files.mjs";
 
 const notice = (text) => ({ kind: "notice", text });
+// A native worker lives outside the plugin cache. Codex still sends the
+// exact skill path from the registered plugin, not from the runtime copy.
+export function selectedTask(parts, entry = process.argv[2] === "--stdio-worker" && process.argv[1],
+  home = process.env.CODEX_HOME || path.join(homedir(),".codex")) {
+  if (!entry) return requestedTask(parts);
+  const cache = path.join(home,"plugins/cache/codex-agy-local/agy");
+  const match = v => requestedTask(parts,path.join(cache,v,"skills/agy/SKILL.md"));
+  const task = match(version);
+  if (task !== null || !parts.some(p=>p.type === "skill" || (p.type === "text" && p.text.startsWith("[$")))) return task;
+  // A legacy window may still point at its original selection. A new
+  // selection in a pinned worker must belong to a genuine installed package.
+  const previous = path.basename(path.dirname(entry));
+  if (/^0\.[78]\.[012]$/.test(previous) && !path.relative(entry,path.join(cache,previous,"server.mjs"))) {
+    const old = match(previous);
+    if (old !== null) return old;
+  }
+  try {
+    for (const v of readdirSync(cache)) {
+      if (!/^\d+\.\d+\.\d+$/.test(v)) continue;
+      const requested = match(v);
+      if (requested === null) continue;
+      const manifest = JSON.parse(readFileSync(path.join(cache,v,".codex-plugin/plugin.json"),"utf8"));
+      if (manifest.name === "agy" && manifest.version === v) return requested;
+    }
+  } catch { /* Cache replaced or missing. No implicit opt-in. */ }
+  return null;
+}
 async function modePage(cwd, mode, rpc) {
   if (!mode.active || await routingReady(cwd, rpc, true))
     return {kind:"frontdesk",active:mode.active,fullExecution:mode.fullExecution,text:modeText(mode.active,mode.fullExecution)};
@@ -88,7 +119,7 @@ export async function submit(cwd, metadata, openPage = false, review = null, dis
       return notice(
         "当前用户消息尚未同步，本次没有发送给 agy。请重新发送 /agy 和任务。",
       );
-    const explicit = requestedTask(user.content);
+    const explicit = selectedTask(user.content);
     // Manually viewing the app can show its controls but cannot submit the last message.
     if (openPage && explicit !== "") return await modePage(cwd, mode, codex);
     const turn = current.id;
@@ -126,7 +157,7 @@ export async function submit(cwd, metadata, openPage = false, review = null, dis
     if (
       snapshot.turnIds.at(-1) !== turn ||
       latestUser?.id !== user.id ||
-      (requestedTask(latestUser.content) ?? userText(latestUser.content)) !== task
+      (selectedTask(latestUser.content) ?? userText(latestUser.content)) !== task
     )
       return notice("读取期间聊天内容发生变化，本次没有发送给 agy。");
     events = executionEvents(snapshot, turn);

@@ -59,7 +59,19 @@ const hashes = () => Promise.all([...files,"read_slides.py"].map(async name=>sha
 const server = "probe-agy-local";
 const plugin = path.join(repo,"plugins/agy");
 const defaults = JSON.parse(await readFile(path.join(plugin,".mcp.json"),"utf8")).mcpServers["agy-local"];
-const config = {mcp_servers:{[server]:{...defaults,command:process.execPath,args:[path.join(plugin,"server.mjs")],
+let launcher = {command:process.execPath,args:[path.join(plugin,"server.mjs")]};
+if (process.argv.includes("--native")) {
+  assert.equal(process.platform,"win32");
+  const {workerPackage} = await import("./native-worker.mjs");
+  const {scope} = await import("../plugins/agy/lib/windows.mjs");
+  const worker = await workerPackage(plugin,path.join(lab,"runtime"),true);
+  const catalog = path.join(lab,"tools.json");
+  const {stdout} = await exec(process.execPath,[path.join(worker,"server.mjs"),"--native-catalog"],{windowsHide:true});
+  await writeFile(catalog,stdout,{flag:"wx"});
+  launcher = {command:path.join(worker,"native/relay-x64.exe"),args:["--mcp",process.execPath,worker,catalog,scope]};
+  report.native = true;
+}
+const config = {mcp_servers:{[server]:{...defaults,...launcher,
   cwd,env_vars:[...defaults.env_vars,"CODEX_AGY_CODEX_BINARY"]}}};
 const db = registry(true);
 const client = await codexPrimary(cwd,{

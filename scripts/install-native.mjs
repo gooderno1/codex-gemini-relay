@@ -6,16 +6,19 @@ import { readFile, writeFile, rename, unlink } from "node:fs/promises";
 import { materialize, windowsRuntime, scope } from "../plugins/agy/lib/windows.mjs";
 import { exec } from "../plugins/agy/lib/process.mjs";
 import { version } from "../plugins/agy/lib/version.mjs";
+import { prepareLegacyUpgrade, workerPackage } from "./native-worker.mjs";
 
 const source = fileURLToPath(new URL("../plugins/agy/",import.meta.url));
 const plugin = path.join(process.env.CODEX_HOME || path.join(homedir(),".codex"),"plugins/cache/codex-agy-local/agy",version);
+const runtime = path.join(process.env.LOCALAPPDATA || homedir(),"codex-agy","runtime");
+export const prepareLegacy = warn => prepareLegacyUpgrade(path.dirname(plugin),runtime,scope,source,warn);
 const json = async file => JSON.parse(await readFile(file,"utf8"));
 const target = path.join(plugin,".mcp.json");
 const options = {windowsHide:true,timeout:10000};
 export async function nativeStatus() {
   try {
     const {command,args}=(await json(target)).mcpServers["agy-local"];
-    if (args[0]!=="--mcp" || args[1]!==process.execPath || args[2]!==plugin || args[4]!==scope ||
+    if (args[0]!=="--mcp" || args[1]!==process.execPath || args[2]!==await workerPackage(source,runtime) || args[4]!==scope ||
         (await json(args[3])).initialize.serverInfo.version!==version) return "needed";
     if (!(await readFile(command)).equals(await readFile(path.join(source,"native/relay-x64.exe")))) return "needed";
     return "ready";
@@ -39,11 +42,12 @@ export async function prepareWindows() {
   if (manifest.name!=="agy"||manifest.version!==version) throw Error("Cached version does not match installer");
   const binary = await windowsRuntime(source);
   await exec(binary,["--check"],options);
-  const {stdout} = await exec(process.execPath,["--no-warnings",path.join(plugin,"server.mjs"),"--native-catalog"],options);
+  const worker = await workerPackage(source,runtime,true);
+  const {stdout} = await exec(process.execPath,["--no-warnings",path.join(worker,"server.mjs"),"--native-catalog"],options);
   const catalog = JSON.parse(stdout);
   if (catalog.initialize.serverInfo.version!==version || catalog["tools/list"].tools.length!==7) throw Error("Unexpected tool catalog");
   entry.command=binary;
-  entry.args=["--mcp",process.execPath,plugin,await materialize("Tools",".json",Buffer.from(stdout)),scope];
+  entry.args=["--mcp",process.execPath,worker,await materialize("Tools",".json",Buffer.from(stdout)),scope];
   const next = JSON.stringify(config,null,2)+"\n";
   if (await readFile(target,"utf8")===next) return;
   const temp = target+"."+randomUUID();

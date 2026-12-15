@@ -7,7 +7,7 @@ import { subscriptionOnly } from "../plugins/agy/lib/antigravity.mjs";
 import { hookPluginId, hookStatus, setupHint } from "../plugins/agy/lib/routing.mjs";
 import hookManifest from "../plugins/agy-hooks/.codex-plugin/plugin.json" with {type:"json"};
 import { runtimeIssue } from "./runtime.mjs";
-import { nativeStatus } from "./install-native.mjs";
+import { nativeStatus, prepareLegacy } from "./install-native.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const market = "codex-agy-local";
@@ -91,7 +91,7 @@ async function run(binary, args) {
 }
 
 const system = { platform: process.platform, node: process.versions.node,
-  subscription: subscriptionOnly, findTool, fileStatus, run, sameRoot, hookStatus, nativeStatus };
+  subscription: subscriptionOnly, findTool, fileStatus, run, sameRoot, hookStatus, nativeStatus, prepareLegacy };
 
 export async function install(argv, host = system) {
   const steps = [];
@@ -170,7 +170,15 @@ export async function install(argv, host = system) {
     if (blocked()) { add(id, "skipped"); continue; }
     if (preview) { add(id, "planned"); continue; }
     try {
-      await host.run(binary, args);
+      // Prepare the replacement before Codex removes the old cache. Repair
+      // legacy pipes immediately, even if the CLI failed after removing it.
+      const migrating = id === "install-plugin" || (id === "configure-native" && state.plugin === "ready");
+      const restore = native && migrating && state.market === "ready"
+        ? await host.prepareLegacy?.(() => add("legacy-connections", "warning", "SCAN_UNAVAILABLE",
+          "Could not check existing Windows connections. Restart Codex if a previous chat reports Transport closed."))
+        : null;
+      try { await host.run(binary, args); }
+      finally { await restore?.(); }
       if (id === "install-plugin" || id === "install-hook-plugin") {
         const [target, expected] = id === "install-plugin" ? [plugin,version] : [hookPluginId,hookVersion];
         const { installed } = JSON.parse(await host.run(bin.codex, ["plugin", "list", "--marketplace", market, "--json"]));

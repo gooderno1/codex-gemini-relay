@@ -2,7 +2,7 @@
 
 [简体中文](AI_INSTALL.zh-CN.md) · English
 
-Use this procedure when the user wants to install version **0.8.2** into their current macOS or Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
+Use this procedure when the user wants to install version **0.8.3** into their current macOS or Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
 
 ## Answering “Can I use it now?”
 
@@ -39,6 +39,8 @@ node scripts/install.mjs --check --json
 - **Install** confirms the marketplace with the CLI, registers the checkout if needed, installs `agy@codex-agy-local` and the separately versioned `agy-hooks@codex-agy-local`, and installs the desktop entries. An up-to-date companion stays in place. A disabled companion stays disabled. The installer runs the entire test suite with the current Node executable.
 - **Post-check** should show `ready` for marketplace, main plugin, hook companion and desktop entries. Report the test result and manual steps separately. A passing file check cannot verify desktop hook trust, sign-in, quota availability or an actual model response.
 - On Windows the installer stages the bundled x64 runtime and generates local absolute paths for the installed plugin version. Check that `native-entry` is `ready`. If configuration fails, preserve custom manifests and host locks. Keep machine-specific paths out of source control. macOS retains the portable Node entry.
+
+On Windows, preserve runtime snapshots needed by open connections. A `SCAN_UNAVAILABLE` warning means that the installer could not check for legacy pipes. If `Transport closed` persists, let other work finish, restart Codex and check status in the original chat. Do not resubmit work automatically.
 
 The JSON fields are `version`, `hookVersion`, `mode`, `ok`, `steps`, `hooks` and `manualSteps`. Each step contains `id`, `status`, `code` and `remedy`. Check `hook-plugin` separately from `plugin`. The two versions can differ. An exit code of 1 or `ok: false` means stop and inspect the failed or blocked step. A successful check with `needed` means that installation can proceed. A successful install has completed the selected actions.
 

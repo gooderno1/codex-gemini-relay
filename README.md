@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.8.2`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.8.3`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -24,9 +24,9 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前账户安装 Codex Gemini Relay 0.8.2。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
+> 帮我在当前账户安装 Codex Gemini Relay 0.8.3。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.8.2 版本说明](docs/RELEASE-0.8.2.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.8.3 版本说明](docs/RELEASE-0.8.3.md)
 
 ### 在 macOS 终端或 Windows PowerShell 安装
 
@@ -55,7 +55,7 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 ## 更新已安装的插件
 
-**0.8.2 修复了部分聊天中断后重新提交任务时，agy 全量执行无法读取本地文件的问题。** 本版仅更新主插件，「agy 接待 Hooks」保留 0.8.1。更新后在 Codex 选择 **文件 → 新建窗口** 加载新版。三项 Hooks 已就绪时无需重新审阅。[升级说明](docs/RELEASE-0.8.2.md)
+**0.8.3 修复了 Windows 升级插件后旧聊天调用 agy 报 `Transport closed` 的问题。** 新连接保留各自的运行文件。更新前已经断开的聊天若仍报错，请等其他任务结束，完全退出并重新打开 Codex，再回到原聊天。先核对上一次操作的结果，避免重复执行。已就绪的「agy 接待 Hooks」保持 0.8.1，无需重新审阅。[升级说明](docs/RELEASE-0.8.3.md)
 
 **从 0.4.4 更新时卡在「Use Node.js 24+ with node:sqlite」**，先点「重新检查」，再点「安装 0.5.2」或更高版本。即使上次已下载源码，也可在原目录继续。若仍提示 Node 版本过低或 SQLite 不可用，请安装带内置 SQLite 的 Node.js 24 LTS，双击原安装目录里的 `Update.cmd` 重试，无需卸载插件。
 
