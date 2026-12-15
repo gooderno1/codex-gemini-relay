@@ -1,4 +1,4 @@
-// Windows integration check. Requires the local v0.8.2 tag, Git and Codex CLI.
+// Windows integration check. Requires local v0.8.2 and v0.8.3 tags, Git and Codex CLI.
 // Use real installers and native pipes, but no sign-in, model calls or trust changes.
 import assert from "node:assert/strict";
 import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
@@ -16,9 +16,10 @@ const base = await mkdtemp(path.join(temp, "relay-native-upgrade-"));
 const root = path.join(base, "Relay checkout"), project = path.join(base, "合成项目 1");
 const home = path.join(base, ".codex"), market = "codex-agy-local";
 const cache = v => path.join(home, "plugins/cache", market, "agy", v);
-const legacy = "0.8.2", next = version.replace(/\d+$/, n => String(Number(n) + 1));
+const legacy = "0.8.2", firstWorker = "0.8.3", next = version.replace(/\d+$/, n => String(Number(n) + 1));
 const files = ["plugins", "scripts", "desktop-prompts", "desktop-skills", ".agents", "package.json"];
 const pages = [["ui.html", "main.html"], ["frontdesk.html", "frontdesk.html"]];
+const snapshots = new Map();
 const pipes = [];
 const options = { cwd: root, windowsHide: true, timeout: 60000 };
 for (const dir of [home, root, project]) await mkdir(dir);
@@ -31,7 +32,17 @@ for (const key of ["CODEX_THREAD_ID", "CODEX_AGY_SESSION_ID", "PLUGIN_ROOT", "PL
   "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"])
   delete process.env[key];
 
+async function unpack(tag) {
+  const archive = path.join(base, tag + ".tar");
+  await exec("git", ["archive", "--format=tar", "--output=" + archive, "v" + tag, "--", ...files], { ...options, cwd: repo });
+  await exec("tar.exe", ["-xf", archive], options);
+}
+
 async function install(expected) {
+  const snapshot = new Map();
+  for (const [file, page] of pages)
+    snapshot.set(page, await readFile(path.join(root, "plugins/agy", file), "utf8"));
+  snapshots.set(expected, snapshot);
   const { stdout } = await exec(process.execPath, ["scripts/install.mjs", "--json", "--skip-verify"], options);
   const report = JSON.parse(stdout);
   assert.ok(report.ok);
@@ -61,19 +72,23 @@ async function connect({ command, args }, expected) {
   return rpc;
 }
 
-// Listing tools only exercises the cached catalog. Both reads and agy_status
-// must start a Node worker and access files from the selected installation.
-async function check(rpc, expected) {
+// The bridge caches initialize and tools/list. Require agy_status to report
+// the live worker version even when a pipe still serves its original UI.
+async function check(rpc, expected, previousUI = expected) {
+  let candidates = [expected, previousUI];
   for (const [, page] of pages) {
     const uri = "ui://codex-agy/" + page;
     const { contents: [item] } = await rpc.request("resources/read", { uri });
     assert.equal(item.uri, uri);
     assert.match(item.text, /<!doctype html>/i);
-    if (expected) assert.ok(item.text.endsWith(marker(expected, page)), "Wrong snapshot for " + page);
+    candidates = candidates.filter(v => snapshots.get(v).get(page) === item.text);
+    assert.ok(candidates.length, "Unknown or mixed snapshot for " + page);
   }
   const { structuredContent: state } = await rpc.request("tools/call", { name: "agy_status", arguments: { refresh: true } });
   assert.equal(state.active, false);
   assert.equal(state.bound, false);
+  assert.equal(state.workerVersion, [legacy, firstWorker].includes(expected) ? undefined : expected,
+    "Unexpected agy_status worker on pipe " + rpc.child.pid);
   assert.equal(state.hooks.checks.length, 3);
   assert.ok(state.hooks.checks.every(h => h.status === "review_required"));
 }
@@ -86,6 +101,8 @@ async function idle() {
       if (!(Get-CimInstance Win32_Process -Filter '${filter}')) { exit 0 }
       Start-Sleep -Milliseconds 200
     }
+    Get-CimInstance Win32_Process -Filter '${filter}' |
+      Select-Object Name,ParentProcessId,ProcessId,CreationDate,CommandLine | ConvertTo-Json
     throw "Workers did not exit while idle"`;
   await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], options);
   assert.ok(pipes.every(p => !p.closed && p.child.exitCode === null));
@@ -98,29 +115,42 @@ async function mark(v) {
 }
 
 try {
-  const archive = path.join(base, "legacy.tar");
-  await exec("git", ["archive", "--format=tar", "--output=" + archive, "v" + legacy, "--", ...files], { ...options, cwd: repo });
-  await exec("tar.exe", ["-xf", archive], options);
+  await unpack(legacy);
   const original = await install(legacy);
   const old = await connect(original, legacy);
-  await check(old);
+  await check(old, legacy);
   await idle();
   console.log("Legacy native connection idle with its worker stopped");
+
+  // Leave the tagged worker byte-for-byte intact for the migration probe.
+  await unpack(firstWorker);
+  const initial = await install(firstWorker);
+  assert.deepEqual(await readdir(cache(legacy)), ["server.mjs"]);
+  const earlier = await connect(initial, firstWorker);
+  await check(old, firstWorker);
+  await check(earlier, firstWorker);
+  await idle();
+  console.log("Both tagged connections idle after the first upgrade");
 
   for (const name of files) await cp(path.join(repo, name), path.join(root, name), { recursive: true });
   await mark(version);
   const current = await install(version);
+  assert.notEqual(current.args[2], initial.args[2]);
   assert.deepEqual(await readdir(cache(legacy)), ["server.mjs"]);
-  await check(old, version);
+  await check(earlier, version, firstWorker);
+  await check(old, version, firstWorker);
   await idle();
   // Simulate an interrupted migration after the main package was registered.
   await rename(cache(legacy),path.join(base,"unavailable-forwarder"));
-  await install(version);
+  const repaired = await install(version);
+  assert.equal(repaired.args[2], current.args[2]);
+  assert.deepEqual(await readdir(cache(legacy)), ["server.mjs"]);
   await check(old, version);
+  await check(earlier, version, firstWorker);
   const pinned = await connect(current, version);
   await check(pinned, version);
   await idle();
-  console.log("First upgrade: legacy connection recovered, snapshot connection idle");
+  console.log("All three pipes reached worker", version, "after upgrade and forwarder repair");
 
   for (const name of ["package.json", "plugins/agy/.codex-plugin/plugin.json", "plugins/agy/.mcp.json"]) {
     const file = path.join(root, name);
@@ -129,15 +159,19 @@ try {
   await mark(next);
   const latest = await install(next);
   assert.notEqual(latest.args[2], current.args[2]);
+  assert.notEqual(latest.args[2], initial.args[2]);
   const fresh = await connect(latest, next);
-  await check(old);
-  await check(pinned, version);
-  await check(fresh, next);
-  await idle();
-  await check(old);
-  await check(pinned, version);
-  await check(fresh, next);
-  console.log("Second upgrade: all three pipes resumed, both pages and agy_status verified on each");
+  for (let pass = 0; pass < 2; pass++) {
+    await check(old, next, version);
+    await check(earlier, next, firstWorker);
+    await check(pinned, next, version);
+    await check(fresh, next);
+    await idle();
+  }
+  console.log("All four pipes resumed on worker", next, "with both pages and agy_status verified");
+} catch (error) {
+  console.error("Upgrade check failed:", error.message, error.stdout?.slice(-1600));
+  throw error;
 } finally {
   await Promise.all(pipes.map(p => p.close()));
   const dir = await realpath(base);

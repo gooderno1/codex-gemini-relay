@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.8.4`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.8.5`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -24,9 +24,9 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前账户安装 Codex Gemini Relay 0.8.4。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
+> 帮我在当前账户安装 Codex Gemini Relay 0.8.5。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.8.4 版本说明](docs/RELEASE-0.8.4.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.8.5 版本说明](docs/RELEASE-0.8.5.md)
 
 ### 在 macOS 终端或 Windows PowerShell 安装
 
@@ -54,6 +54,8 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 - 更新用 `npm run update:agy`。卸载时先发送 `/agyoff`，然后依次运行 `codex plugin remove agy-hooks@codex-agy-local`、`codex plugin remove agy@codex-agy-local` 和 `codex plugin marketplace remove codex-agy-local`。Mac 聊天状态保存在 `~/.local/state/codex-agy/state.sqlite`。
 
 ## 更新已安装的插件
+
+**0.8.5 让已经打开的 Windows 聊天也能用上媒体超限修复。** 旧连接空闲后会在下次调用时核对新版并切换。可用 `agy_status` 返回的 `workerVersion` 确认实际运行版本。[升级说明](docs/RELEASE-0.8.5.md)
 
 **0.8.4 修复了看图过多后聊天没有回复的问题。** 如果 agy 报媒体超限，在原聊天发送下一条消息即可。插件会保留 Codex 聊天记录，换用新的 agy 会话。上轮可能已经写入的内容请先核对，插件不会自动重跑。[恢复说明](docs/RELEASE-0.8.4.md)
 

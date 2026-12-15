@@ -26,7 +26,9 @@ The third command runs the live scenario against the registered plugin instead o
 
 ## Hook package and upgrade checks
 
-On Windows, run `node scripts/verify-native-upgrade.mjs` with the local Git tag `v0.8.2` available. The script uses the original installer in an isolated profile, opens a native connection and waits for the worker to exit. It upgrades the checkout, simulates a missing compatibility entry, reinstalls and advances to a second synthetic version. The original pipe, the first snapshot and a fresh connection must all read both HTML resources and call `agy_status` after worker exit. The two snapshots must serve their respective page markers. Tool discovery alone reads only the static catalog. No sign-in, model call or hook approval is required.
+On Windows, run `node scripts/verify-native-upgrade.mjs` with local Git tags `v0.8.2` and `v0.8.3` available. The script uses their original installers in an isolated profile. It keeps both native connections open, installs the current checkout, repairs a missing compatibility entry, then installs a synthetic patch. After the workers exit, all four pipes must load a consistent pair of pages and report the new `workerVersion` in `agy_status`. The initial handshake and tool catalog remain fixed for each connection. No sign-in, model call or hook approval is required.
+
+The installer recognizes unmodified 0.8.3 and 0.8.4 worker packages by their raw folder fingerprint and full release digest with normalized text line endings. It saves the previous `server.mjs` as `Original-<digest>.bak` in the runtime directory before adding a compatibility check to the old entry. Older installers may require the matching original file to be restored before a downgrade. Newer workers include routing in their original package.
 
 For a signed-in check, pass `--native` to `scripts/verify-edited-ppt.mjs` on Windows using the same prerequisites as the edited-message test below. This selects the bundled bridge, an isolated worker snapshot and its generated catalog for both ordinary messages. The default still tests the portable entry.
 

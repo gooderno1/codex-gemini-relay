@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.8.4`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `0.8.5`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -22,9 +22,9 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 0.8.4 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 0.8.5 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.8.4 release notes](docs/RELEASE-0.8.4.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [0.8.5 release notes](docs/RELEASE-0.8.5.md).
 
 ### From macOS Terminal or Windows PowerShell
 
@@ -53,6 +53,8 @@ Use `/agy` and `/agyoff` in the chat. Ask for the agy and Codex quotas there, or
 Run `npm run update:agy` to update. To uninstall, send `/agyoff` and remove both plugins and then the marketplace using the Codex commands below. Chat state is stored at `~/.local/state/codex-agy/state.sqlite`.
 
 ## Update an existing installation
+
+**0.8.5 brings media recovery to already open Windows chats.** Idle connections can pick up a compatible upgrade on their next call. Check the running version in the `workerVersion` field of `agy_status`. [Upgrade notes](docs/RELEASE-0.8.5.md)
 
 **0.8.4 recovers from an overloaded agy media history.** After the limit warning, send your next message in the same Codex chat. The plugin starts a fresh agy session with the Codex history available. Check any previous effects before requesting further work. The plugin does not replay the interrupted task. [Recovery details](docs/RELEASE-0.8.4.md)
 

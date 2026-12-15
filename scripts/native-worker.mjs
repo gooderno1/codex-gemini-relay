@@ -1,5 +1,6 @@
-import { createHash } from "node:crypto";
-import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, unlink, writeFile } from "node:fs/promises";
+import { randomUUID, createHash } from "node:crypto";
+import { packageFiles as files, packageDigest as digest } from "../plugins/agy/lib/worker-route.mjs";
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, rmdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -13,25 +14,6 @@ async function exists(file) {
 // The bridge outlives the version directory managed by "codex plugin add".
 // Keep its worker, resources and overlay together, next to Relay and Tools.
 // The machine-specific launcher itself is not part of the worker.
-async function files(root, dir = "") {
-  const result = [];
-  for (const name of (await readdir(path.join(root,dir))).sort()) {
-    if (!dir && name === ".mcp.json") continue;
-    const relative = path.join(dir,name), file = path.join(root,relative);
-    const info = await lstat(file);
-    if (info.isDirectory()) result.push(...await files(root,relative));
-    else if (info.isFile()) result.push([relative,await readFile(file)]);
-    else throw Error("Unexpected link or special file in worker package");
-  }
-  return result;
-}
-
-function digest(entries) {
-  const hash = createHash("sha256");
-  for (const [name,bytes] of entries) hash.update(JSON.stringify([name,bytes.length])).update(bytes);
-  return hash.digest("hex");
-}
-
 export async function workerPackage(source, runtime, install = false) {
   const entries = await files(source);
   const id = digest(entries);
@@ -72,20 +54,70 @@ export async function workerPackage(source, runtime, install = false) {
 
 // Versions 0.7.0 through 0.8.2 bound the live bridge to a disposable cache
 // path. Only consider our own, still-running bridges in this exact profile.
-export function legacyRoots(lines, cache, runtime, scope) {
+export function legacyRoots(lines, cache, runtime, scope, pinned = new Set()) {
   const win = path.win32;
   const roots = new Set();
   for (const line of lines) {
     const argv = (line.match(/"[^"]*"|[^\s"]+/g) || []).map(s=>s.replace(/^"|"$/g,""));
     const [exe,mode,,root,tools,key] = argv;
     if (argv.length !== 6 || mode !== "--mcp" || key !== scope) continue;
-    const version = win.basename(root);
-    if (!/^0\.[78]\.[012]$/.test(version) || win.relative(win.join(cache,version),root)) continue;
     if (win.relative(runtime,win.dirname(exe)) || !/^Relay-[a-f0-9]{24}\.exe$/i.test(win.basename(exe)) ||
         win.relative(runtime,win.dirname(tools)) || !/^Tools-[a-f0-9]{24}\.json$/i.test(win.basename(tools))) continue;
+    const version = win.basename(root);
+    if (/^Worker-[a-f0-9]{24}$/.test(version) && !win.relative(win.join(runtime,version),root)) {
+      pinned.add(win.join(runtime,version));
+      continue;
+    }
+    if (!/^0\.[78]\.[012]$/.test(version) || win.relative(win.join(cache,version),root)) continue;
     roots.add(win.join(cache,version));
   }
   return [...roots];
+}
+
+// Only these two released snapshots predate worker routing. Check both the
+// raw folder fingerprint and the full release digest (Git checkout EOL varies).
+const released = new Map([
+  ["0.8.3","a2fc6eac723e53ecd2375fbd92f727f314ab811be4e6f60661a92e33cd9d5b74"],
+  ["0.8.4","7e6183c8649bd688b735227a07f462131cfb44218619e220bde8c2c9157bab5b"],
+]);
+const sha = bytes => createHash("sha256").update(bytes).digest("hex");
+const normalize = bytes => bytes.includes(0) ? bytes : Buffer.from(bytes.toString("utf8").replaceAll("\r\n","\n"));
+
+async function keep(file,bytes) {
+  try { await writeFile(file,bytes,{flag:"wx"}); }
+  catch (err) { if (err.code!=="EEXIST") throw err; }
+  if (!(await lstat(file)).isFile() || !(await readFile(file)).equals(bytes)) throw Error("Unexpected compatibility file");
+}
+
+export async function migratePinned(root, routeBytes) {
+  if (!(await lstat(root)).isDirectory()) return false;
+  const manifest = path.join(root,".codex-plugin/plugin.json");
+  const {name,version} = JSON.parse(await readFile(manifest,"utf8"));
+  if (name!=="agy" || !released.has(version)) return false;
+  const entries = await files(root);
+  const id = digest(entries);
+  if (path.basename(root)!=="Worker-"+id.slice(0,24) ||
+      digest(entries.map(([n,b])=>[n,normalize(b)]))!==released.get(version)) return false;
+  const runtime = path.dirname(root), entry = path.join(root,"server.mjs");
+  const original = new Map(entries).get("server.mjs");
+  const helper = "Route-"+sha(routeBytes)+".mjs";
+  await keep(path.join(runtime,helper),routeBytes);
+  await keep(path.join(runtime,"Original-"+id+".bak"),original);
+  // Preserve the original serve() fallback. A missing/ambiguous installation
+  // must never leave the old bridge without an entry, even during an upgrade.
+  const code = original.toString("utf8").replace("} else serve();",`} else if (process.argv[2] === "--stdio-worker") {
+  const route = await import("../${helper}").catch(()=>null);
+  const next = await route?.replacement(import.meta.url,version);
+  if (next) await import(next);
+  else serve();
+} else serve();`);
+  const temp = path.join(runtime,randomUUID()+".tmp");
+  try {
+    await writeFile(temp,code,{flag:"wx"});
+    if (!(await lstat(entry)).isFile() || !(await readFile(entry)).equals(original)) return false;
+    await rename(temp,entry);
+    return true;
+  } finally { await unlink(temp).catch(()=>{}); }
 }
 
 export async function legacyForwarder(root, worker) {
@@ -122,10 +154,16 @@ export async function prepareLegacyUpgrade(cache, runtime, scope, source, warn) 
     warn();
     return;
   }
-  const roots = legacyRoots(stdout.split(/\r?\n/),cache,runtime,scope);
-  if (!roots.length) return;
+  const pinned = new Set();
+  const roots = legacyRoots(stdout.split(/\r?\n/),cache,runtime,scope,pinned);
+  if (!roots.length && !pinned.size) return;
   const worker = await workerPackage(source,runtime,true);
   return async () => {
     for (const root of roots) await legacyForwarder(root,worker);
+    const route = await readFile(path.join(worker,"lib/worker-route.mjs"));
+    for (const root of pinned) {
+      try { await migratePinned(root,route); }
+      catch { warn(); }
+    }
   };
 }

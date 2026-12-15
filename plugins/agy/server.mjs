@@ -136,7 +136,7 @@ async function dispatch(method, p, observe) {
           const args = p.arguments || {};
           if (Object.keys(args).some(k => k !== "refresh") || ("refresh" in args && typeof args.refresh !== "boolean"))
             throw new Error("refresh must be a boolean");
-          const state = await status(process.cwd(), p._meta, args.refresh);
+          const state = {...await status(process.cwd(), p._meta, args.refresh), workerVersion:version};
           return result(state, JSON.stringify(state));
         }
         if (Object.keys(p.arguments || {}).length) throw new Error("This tool takes no arguments");
@@ -224,6 +224,11 @@ if (process.argv[2] === "--native-catalog") {
   for (const method of ["initialize","tools/list","resources/list","resources/templates/list","ping"])
     catalog[method] = await dispatch(method,{clientInfo:{name:"probe-catalog"}});
   process.stdout.write(JSON.stringify(catalog));
+} else if (process.argv[2] === "--stdio-worker") {
+  const {replacement} = await import("./lib/worker-route.mjs");
+  const next = await replacement(import.meta.url, version);
+  if (next) await import(next);
+  else serve();
 } else serve();
 
 function serve() {
