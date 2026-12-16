@@ -73,9 +73,14 @@ export class Rpc {
     this.child.stderr.on("data", () => {});
     this.child.stdin.on("error", (e) => this.abort(e));
     this.child.on("error", (e) => this.abort(e));
-    this.child.on("exit", (code) =>
-      this.abort(new Error("Protocol process exited (" + code + ")")),
-    );
+    this.child.on("exit", (code) => {
+      this.abort(new Error("Protocol process exited (" + code + ")"));
+      // Codex may leave a background Git process holding both output pipes.
+      // After the RPC server exits, let the worker exit too, without closing
+      // the streams early or terminating unrelated descendants.
+      this.child.stdout.unref?.();
+      this.child.stderr.unref?.();
+    });
     this.lines = createInterface({ input: this.child.stdout });
     this.lines.on("line", (line) => this.receive(line));
     this.lines.on("close", () => this.abort(new Error("Protocol output closed")));

@@ -74,12 +74,14 @@ export function legacyRoots(lines, cache, runtime, scope, pinned = new Set()) {
   return [...roots];
 }
 
-// Only these two released snapshots predate worker routing. Check both the
+// Only these released snapshots lack 0.9 routing. Check both the
 // raw folder fingerprint and the full release digest (Git checkout EOL varies).
 const released = new Map([
   ["0.8.3","a2fc6eac723e53ecd2375fbd92f727f314ab811be4e6f60661a92e33cd9d5b74"],
   ["0.8.4","7e6183c8649bd688b735227a07f462131cfb44218619e220bde8c2c9157bab5b"],
+  ["0.8.5","31bab14e6cc48fb2b3b570ee1670d879426e53255e47d48182851ca1e9362e9c"],
 ]);
+const router085 = "8f3bb537596b09ec55bd4aa4cbc1f7c564fd32ef9e0562c3a0ae6b5f1f1a87f7";
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const normalize = bytes => bytes.includes(0) ? bytes : Buffer.from(bytes.toString("utf8").replaceAll("\r\n","\n"));
 
@@ -89,32 +91,59 @@ async function keep(file,bytes) {
   if (!(await lstat(file)).isFile() || !(await readFile(file)).equals(bytes)) throw Error("Unexpected compatibility file");
 }
 
+// Keep this block identical to the one shipped in the 0.8.5 installer.
+// Workers from 0.8.3/4 may have already received that compatibility entry.
+function routedBranch(helper) {
+  return `} else if (process.argv[2] === "--stdio-worker") {
+  const route = await import("../${helper}").catch(()=>null);
+  const next = await route?.replacement(import.meta.url,version);
+  if (next) await import(next);
+  else serve();
+} else serve();`;
+}
+
 export async function migratePinned(root, routeBytes) {
   if (!(await lstat(root)).isDirectory()) return false;
   const manifest = path.join(root,".codex-plugin/plugin.json");
   const {name,version} = JSON.parse(await readFile(manifest,"utf8"));
   if (name!=="agy" || !released.has(version)) return false;
   const entries = await files(root);
+  const runtime = path.dirname(root), entry = path.join(root,"server.mjs");
+  const installed = new Map(entries).get("server.mjs");
+  if (!installed) return false;
+  let original = installed;
+  const existing = /import\("\.\.\/(Route-([a-f0-9]{64})\.mjs)"\)/.exec(installed.toString("utf8"));
+  if (existing) {
+    if (version==="0.8.5") return false;
+    const file = path.join(runtime,existing[1]);
+    if (!(await exists(file)) || !(await lstat(file)).isFile()) return false;
+    const previous = await readFile(file);
+    if (sha(previous)!==existing[2] || sha(normalize(previous))!==router085) return false;
+    original = Buffer.from(installed.toString("utf8").replace(routedBranch(existing[1]),"} else serve();"));
+    if (original.equals(installed)) return false;
+    entries.find(([n])=>n==="server.mjs")[1] = original;
+  }
   const id = digest(entries);
   if (path.basename(root)!=="Worker-"+id.slice(0,24) ||
       digest(entries.map(([n,b])=>[n,normalize(b)]))!==released.get(version)) return false;
-  const runtime = path.dirname(root), entry = path.join(root,"server.mjs");
-  const original = new Map(entries).get("server.mjs");
+  const backup = path.join(runtime,"Original-"+id+".bak");
+  if (existing && (!(await exists(backup)) || !(await lstat(backup)).isFile() || !(await readFile(backup)).equals(original))) return false;
   const helper = "Route-"+sha(routeBytes)+".mjs";
+  // 0.8.5 already dispatches --stdio-worker. Replace that import, never
+  // append a second (unreachable) dispatch branch. Keep its local fallback.
+  const source = original.toString("utf8");
+  const code = version==="0.8.5"
+    ? source.replace('await import("./lib/worker-route.mjs")',
+      `await import("../${helper}").catch(()=>import("./lib/worker-route.mjs"))`)
+    : source.replace("} else serve();",routedBranch(helper));
+  if (code===source) return false;
   await keep(path.join(runtime,helper),routeBytes);
-  await keep(path.join(runtime,"Original-"+id+".bak"),original);
-  // Preserve the original serve() fallback. A missing/ambiguous installation
-  // must never leave the old bridge without an entry, even during an upgrade.
-  const code = original.toString("utf8").replace("} else serve();",`} else if (process.argv[2] === "--stdio-worker") {
-  const route = await import("../${helper}").catch(()=>null);
-  const next = await route?.replacement(import.meta.url,version);
-  if (next) await import(next);
-  else serve();
-} else serve();`);
+  await keep(backup,original);
+  if (existing) await keep(path.join(runtime,"PreviousEntry-"+sha(installed)+".bak"),installed);
   const temp = path.join(runtime,randomUUID()+".tmp");
   try {
     await writeFile(temp,code,{flag:"wx"});
-    if (!(await lstat(entry)).isFile() || !(await readFile(entry)).equals(original)) return false;
+    if (!(await lstat(entry)).isFile() || !(await readFile(entry)).equals(installed)) return false;
     await rename(temp,entry);
     return true;
   } finally { await unlink(temp).catch(()=>{}); }

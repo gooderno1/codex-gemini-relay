@@ -45,9 +45,13 @@
       padding: 7px 0;
       border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
     }
-    header {
+    header, .actions {
       display: flex;
-      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    header {
       justify-content: space-between;
     }
     progress {
@@ -64,6 +68,30 @@
       border-radius: 6px;
       padding: 3px 10px;
     }
+    button:disabled { opacity: .55; cursor: default }
+    button:enabled:hover { background: color-mix(in srgb, currentColor 7%, transparent) }
+    section:not(:empty) {
+      margin-bottom: 12px;
+      border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+      padding: 8px 0 12px;
+    }
+    section h2 { margin: 0 }
+    pre {
+      margin: 8px 0;
+      padding: 10px 12px;
+      max-height: 18rem;
+      overflow: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      background: color-mix(in srgb, currentColor 5%, transparent);
+      border-radius: 8px;
+      font: inherit;
+      user-select: text;
+    }
+    summary { cursor: pointer; font-size: 13px }
+    details { margin-top: 10px }
+    details pre { font: 13px/1.6 ui-monospace, monospace }
+    [role=status] { display: block; margin-top: 6px }
   </style>
   <main aria-live="polite">
     <h1>agy</h1>
@@ -73,10 +101,8 @@
     const main = document.querySelector("main");
     const localPanel =
       window.parent === window && location.hostname === "127.0.0.1";
-    let n = 0,
-      origin = null,
-      hostReady = localPanel,
-      refreshTimer;
+    let n = 0, origin = null, hostReady = localPanel;
+    const pending = new Map();
     const add = (tag, txt, parent = main) => {
       const el = document.createElement(tag);
       if (txt !== undefined) el.textContent = txt;
@@ -85,6 +111,113 @@
     };
     const send = (m) =>
       parent.postMessage({ jsonrpc: "2.0", ...m }, origin || "*");
+    function call(name, args) {
+      const id = ++n;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { pending.delete(id); reject(); }, 26000);
+        pending.set(id, {resolve, reject, timer});
+        send({id, method:"tools/call", params:{name, arguments:args}});
+      });
+    }
+    // Only these typed summary fields can enter a shared diagnostic.
+    // Never copy raw errors, identifiers, gaps, task text, or tool output.
+    function diagnosticText(data) {
+      if (!data || typeof data !== "object") return "";
+      const lines = [];
+      for (const [key, label] of [
+        ["version", "生成版本"], ["readerVersion", "读取版本"],
+        ["stage", "阶段"], ["reason", "原因"], ["effects", "执行记录"],
+        ["requests", "模型请求"], ["repairs", "格式修复"], ["recoveries", "恢复"],
+        ["batches", "媒体批次"], ["cacheReads", "缓存读取"], ["waits", "等待续接"],
+      ]) {
+        const v = data[key];
+        const valid = /^(version|readerVersion)$/.test(key)
+          ? typeof v === "string" && /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(v)
+          : /^(stage|reason|effects)$/.test(key)
+            ? typeof v === "string" && /^\p{Script=Han}{1,40}$/u.test(v)
+            : Number.isSafeInteger(v) && v >= 0;
+        if (valid) lines.push(label + "  " + v);
+      }
+      return lines.join("\n");
+    }
+    function renderReceipt(d, box, latest = false) {
+      box.replaceChildren();
+      if (d.kind === "notice") { add("p", d.text, box); return; }
+      const title = latest ? "本聊天最近回执" : "agy 回执";
+      add("h2", d.failure ? title + " · 接待未完成" : title, box);
+      const original = add("pre", d.text, box);
+      original.tabIndex = 0;
+      const actions = add("div", undefined, box);
+      actions.className = "actions";
+      const feedback = add("small", "", box);
+      feedback.setAttribute("role", "status");
+      function copy(label, text, node) {
+        const button = add("button", "复制" + label, actions);
+        button.type = "button";
+        button.onclick = async () => {
+          if (!node.isConnected) return;
+          try {
+            await navigator.clipboard.writeText(text);
+            feedback.textContent = label + "已复制。";
+          } catch {
+            if (!node.isConnected) return;
+            const details = node.closest("details");
+            if (details) details.open = true;
+            node.focus();
+            window.getSelection().selectAllChildren(node);
+            feedback.textContent = "已选中文字，请按 Ctrl+C 或 ⌘C 复制。";
+          }
+        };
+      }
+      copy("原文", d.text, original);
+      const diagnostic = diagnosticText(d.diagnostic);
+      if (diagnostic) {
+        const details = add("details", undefined, box);
+        add("summary", "查看脱敏诊断", details);
+        const info = add("pre", diagnostic, details);
+        info.tabIndex = 0;
+        copy("脱敏诊断", diagnostic, info);
+      } else if (d.failure) {
+        add("small", "此回执未保存诊断信息。", box);
+      }
+      const gaps = d.gaps?.filter?.(g => typeof g === "string" && !g.startsWith("AGY_"));
+      if (gaps?.length) add("small", "上下文待核实 · " + gaps.join(" / "), box);
+    }
+    function receiptToggle(actions) {
+      const box = add("section"), button = add("button", "查看本聊天最近回执", actions);
+      box.id = "receipt";
+      button.type = "button";
+      button.disabled = !hostReady;
+      button.setAttribute("aria-controls", box.id);
+      button.setAttribute("aria-expanded", "false");
+      button.onclick = async () => {
+        const opening = !box.childElementCount;
+        button.setAttribute("aria-expanded", String(opening));
+        button.textContent = opening ? "收起回执" : "查看本聊天最近回执";
+        box.replaceChildren();
+        if (!opening) return;
+        const loading = add("p", "正在读取本聊天的回执…", box);
+        try {
+          // Resolve the current binding on each explicit click. A quota card
+          // can stay open while new turns finish or the selected chat changes.
+          const state = await call("agy_status", {refresh:true});
+          if (!loading.isConnected) return;
+          if (!state?.bound) throw Error();
+          if (state.latestReceipt === null) {
+            loading.textContent = "本聊天还没有可查看的回执。";
+            return;
+          }
+          const receipt = state.latestReceipt;
+          if (typeof receipt !== "string" || !/^[a-f0-9]{48}$/.test(receipt)) throw Error();
+          const reply = await call("agy_message", {receipt});
+          if (!loading.isConnected) return;
+          if (reply?.kind !== "message" || typeof reply.text !== "string") throw Error();
+          renderReceipt(reply, box, true);
+        } catch {
+          loading.textContent = "无法读取回执。请在原聊天中展开最近一次 agy 工具结果，查看 text 原文。";
+        }
+      };
+    }
     async function refreshLocal() {
       try {
         const response = await fetch(location.pathname + "/quota", {
@@ -112,35 +245,38 @@
       }
     }
     function render(d) {
-      if (!d) return;
+      if (!["message","notice","quota"].includes(d?.kind)) return;
+      if (localPanel && d.kind !== "quota") return;
+      for (const {timer, reject} of pending.values()) { clearTimeout(timer); reject(); }
+      pending.clear();
       main.replaceChildren();
       if (d.kind === "message" || d.kind === "notice") {
-        add("h1", "agy");
-        add("p", d.text);
-        if (d.gaps?.length)
-          add("small", "上下文待核实 · " + d.gaps.join(" / "));
+        renderReceipt(d, add("section"));
       }
       if (d.kind === "quota") {
         const head = add("header");
         add("h1", "订阅额度", head);
-        const btn = add("button", "刷新", head);
+        const actions = add("div", undefined, head);
+        actions.className = "actions";
+        if (!localPanel && window.parent !== window) receiptToggle(actions);
+        const btn = add("button", "刷新", actions);
         btn.type = "button";
         btn.disabled = !hostReady;
-        btn.onclick = () => {
+        btn.onclick = async () => {
           btn.disabled = true;
           if (localPanel) {
             void refreshLocal();
             return;
           }
-          send({
-            id: ++n,
-            method: "tools/call",
-            params: { name: "agy_quota", arguments: {} },
-          });
-          clearTimeout(refreshTimer);
-          refreshTimer = setTimeout(() => {
+          try {
+            const updated = await call("agy_quota", {});
+            if (updated?.kind !== "quota") throw Error();
+            if (btn.isConnected) render(updated);
+          } catch {
+            if (btn.isConnected && !main.querySelector("[role=alert]"))
+              add("small", "刷新失败，请重新打开。").setAttribute("role", "alert");
             btn.disabled = false;
-          }, 26000);
+          }
         };
         for (const p of d.providers) {
           add("h2", p.name);
@@ -177,26 +313,24 @@
       return v?.structuredContent || v?._meta?.view;
     }
     window.addEventListener("message", (event) => {
-      if (event.source !== parent || (origin && event.origin !== origin))
+      if (localPanel || event.source !== parent || (origin && event.origin !== origin))
         return;
       const m = event.data;
       if (!m || m.jsonrpc !== "2.0") return;
-      if (m.id === 1 && m.result?.protocolVersion) {
+      if (!hostReady && m.id === 1 && m.result?.protocolVersion) {
         if (event.origin && event.origin !== "null") origin = event.origin;
         hostReady = true;
         send({ method: "ui/notifications/initialized", params: {} });
-        const btn = main.querySelector("button");
-        if (btn) btn.disabled = false;
+        for (const btn of main.querySelectorAll("header button")) btn.disabled = false;
         return;
       }
-      if (m.method === "ui/notifications/tool-result")
-        render(payload(m.params));
-      else if (m.result) render(payload(m.result));
-      else if (m.error) {
-        const b = main.querySelector("button");
-        if (b) b.disabled = false;
-        add("small", "刷新失败，请重新打开");
-      }
+      if (m.method === "ui/notifications/tool-result") return render(payload(m.params));
+      const waiter = pending.get(m.id);
+      if (!waiter) return;
+      pending.delete(m.id);
+      clearTimeout(waiter.timer);
+      if (!m.result || m.error || m.result.isError) waiter.reject();
+      else waiter.resolve(payload(m.result));
     });
     if (window.openai?.toolOutput) render(window.openai.toolOutput);
     window.addEventListener("openai:set_globals", () => {
@@ -213,7 +347,7 @@
         method: "ui/initialize",
         params: {
           protocolVersion: "2026-01-26",
-          appInfo: { name: "codex-agy", version: "0.8.5" },
+          appInfo: { name: "codex-agy", version: "0.9.0" },
           appCapabilities: {},
         },
       });

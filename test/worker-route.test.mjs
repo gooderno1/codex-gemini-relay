@@ -17,14 +17,14 @@ const current = "0.8.3", upgrade = "0.8.5";
 const digest = bytes => createHash("sha256").update(bytes).digest("hex").slice(0,24);
 const entry = dir => pathToFileURL(path.join(dir,"server.mjs")).href;
 
-async function fixture(t) {
+async function fixture(t, upgradeVersion = upgrade) {
   const root = await mkdtemp(path.join(tmpdir(),"worker-route-"));
   t.after(() => rm(root,{recursive:true,force:true,maxRetries:3}));
   const env = {LOCALAPPDATA:path.join(root,"本地 #1"), CODEX_HOME:path.join(root,"profile"),
     CODEX_AGY_SCOPE:"e".repeat(20)};
   const runtime = path.join(env.LOCALAPPDATA,"codex-agy/runtime");
   const cache = path.join(env.CODEX_HOME,"plugins/cache/codex-agy-local/agy");
-  const source = path.join(cache,upgrade);
+  const source = path.join(cache,upgradeVersion);
   const manifest = path.join(source,".codex-plugin/plugin.json");
   const config = path.join(source,".mcp.json");
   const executable = Buffer.from("fixture bridge");
@@ -37,9 +37,9 @@ async function fixture(t) {
     return workerPackage(source,runtime,true);
   }
   const old = await snapshot(current);
-  const target = await snapshot(upgrade);
+  const target = await snapshot(upgradeVersion);
   const catalog = structuredClone(stock);
-  catalog.initialize.serverInfo.version = upgrade;
+  catalog.initialize.serverInfo.version = upgradeVersion;
   async function artifact(prefix, extension, bytes) {
     const file = path.join(runtime,prefix+"-"+digest(bytes)+extension);
     await writeFile(file,bytes);
@@ -64,6 +64,21 @@ test("an older bridge routes only to a newer compatible patch in its profile", a
   for (const override of [{CODEX_HOME:path.join(root,"other")},{CODEX_AGY_SCOPE:"other"},
     {CODEX_AGY_SCOPE:""},{LOCALAPPDATA:path.join(root,"different runtime")}])
     assert.equal(await route(override),undefined);
+});
+
+test("the same validated catalog permits 0.8.3+ to reach 0.9.0 and later 0.9 patches", async t => {
+  for (const next of ["0.9.0","0.9.1","0.9.10"]) {
+    const {route,target}=await fixture(t,next);
+    for (const prev of ["0.8.3","0.8.4","0.8.5","0.8.1000"])
+      assert.equal(await route({},prev),entry(target),prev);
+    assert.equal(await route({},"0.9.0"),next==="0.9.0" ? undefined : entry(target));
+    for (const prev of ["0.8.2","0.8.5-dev.1",next,"0.9.11","0.10.0","1.0.0"])
+      assert.equal(await route({},prev),undefined,prev);
+  }
+  for (const next of ["0.9.00","0.9.1-beta","0.10.0","1.0.0"]) {
+    const {route}=await fixture(t,next);
+    assert.equal(await route({},"0.8.5"),undefined,next);
+  }
 });
 
 test("cache gaps, partial installs and multiple newer versions keep the original worker", async t => {

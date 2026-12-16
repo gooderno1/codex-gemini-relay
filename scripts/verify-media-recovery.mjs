@@ -39,8 +39,8 @@ async function acp(lab) {
       result = {sessionId};
     } else if (method==="session/prompt") {
       assert.equal(params.sessionId,sessionId);
-      // This session is permanently over budget, even on a reformat or resume.
-      const broken = (await events(lab))[0].sessionId===sessionId;
+      // Both the first session and its one allowed replacement exceed the limit.
+      const broken = (await events(lab)).filter(e=>e.method==="session/new").slice(0,2).some(e=>e.sessionId===sessionId);
       const text = broken ? failure : JSON.stringify({kind:"message",text:randomBytes(9).toString("hex")});
       const hasOriginal = params.prompt.some(block=>block.type==="text" && block.text.includes(initialPrompt));
       await record({method,sessionId,text,hasOriginal});
@@ -58,8 +58,10 @@ async function overLimit(cwd,plugin) {
   const count = Math.floor(24*1024*1024/icon.length)+1;
   const peer = await openAgy(cwd,{nativeFrontdesk:true});
   try {
-    await assert.rejects(peer.ask([{type:"text",text:"Do not call any tools. Reply OK."},
-      ...Array(count).fill(image)],90000),{code:"AGY_MEDIA_LIMIT"});
+    try {
+      await peer.ask([{type:"text",text:"Do not call any tools. Reply OK."},...Array(count).fill(image)],90000);
+      throw Error("This CLI accepts the historical payload. Use verify-recovery-once.mjs for deterministic injection.");
+    } catch(error) { if(error.code!=="AGY_MEDIA_LIMIT")throw error; }
     return peer.sessionId;
   } finally { await peer.close(); }
 }
@@ -153,16 +155,21 @@ async function verify(live,installed) {
       row.session = db.prepare("SELECT agy FROM sessions WHERE root=? AND thread=?").get(root,threadId).agy;
       const log = !live && await events(lab);
       if (!live) {
-        assert.deepEqual(log.map(e=>e.method),["session/new","session/prompt","session/new","session/prompt","session/resume","session/prompt"].slice(0,2*index+2));
+        assert.deepEqual(log.map(e=>e.method),["session/new","session/prompt","session/new","session/prompt","session/new","session/prompt","session/resume","session/prompt"].slice(0,2*index+4));
         assert.ok(log.at(-1).hasOriginal,"The new session must still see the first user message");
       }
-      if (!index) {
+      if (!index && live) {
+        assert.ok(row.session && row.session!==report.broken);
+        assert.ok(!row.gaps.includes("AGY_MEDIA_LIMIT"));
+        const saved = await rpc.request("mcpServer/tool/call",{threadId,server,tool:"agy_message",arguments:{receipt:receipt.id}});
+        assert.equal((saved.result??saved).structuredContent?.diagnostic?.recoveries,1);
+      } else if (!index) {
         assert.match(response.text,/24\s*MiB/i);
         assert.ok(row.gaps.includes("AGY_MEDIA_LIMIT"));
         assert.equal(row.session,null);
       } else {
         assert.ok(row.session && row.session !== (live ? report.broken : log[0].sessionId));
-        assert.equal(row.session,report.turns[1].session);
+        assert.equal(row.session,report.turns[live?0:1].session);
         if (!live) assert.equal(row.session,log.at(-1).sessionId);
         assert.equal(response.text,live ? (index===1 ? code : next) : JSON.parse(log.at(-1).text).text);
       }

@@ -16,6 +16,7 @@ const block = reason => ({decision:"block",reason});
 const deny = permissionDecisionReason => ({hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason}});
 const intake = "本聊天的 agy 接待已开启。本轮先直接调用 agy_submit({}) 接单。" + executionRule;
 const isCoordinator = name => /^(?:mcp__[\w-]*agy[-_]local__)?agy_(?:open|status|submit|review|perform)$/.test(name) ||
+  /^(?:mcp__agy[-_]local__)?agy_message$/.test(name) ||
   /(?:^|__)(?:tool_search|search_tools|update_running_summary)$/.test(name);
 
 async function hostTurn(cwd, thread, turn) {
@@ -113,7 +114,8 @@ export async function route(input, ready = routingReady, lookupError = transferE
       return deny(final ? "本轮已有 agy 最终回执。请逐字回复。" : row.error || intake);
     }
     if (final) {
-      const decision = await deliveryDecision(input,final.answer,binding,readTurn);
+      const exact = JSON.parse(final.gaps ?? "[]").includes("AGY_EXACT_TEXT");
+      const decision = await deliveryDecision(input,final.answer,binding,readTurn,exact);
       if (decision) return decision;
       if (row.corrections) return uncertain();
     } else if (row.phase === "failed" && row.error) {

@@ -1,6 +1,6 @@
 {
   "name": "agy-hooks",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Codex Gemini Relay 的三项自动接待 Hooks。与 agy 协作与额度配套使用，单独审阅和更新。",
   "interface": {
     "displayName": "agy 接待 Hooks",

@@ -115,7 +115,14 @@ test("readiness distinguishes missing, disabled and unreviewed hooks from an unr
 test("malformed agy decisions cannot become a final or an executable instruction",async()=>{
   assert.equal(parseDecision("请 Codex 做这件事"),null);
   assert.equal(parseDecision('{"kind":"work","text":"读取","evidence":"shell"}'),null);
-  assert.deepEqual(await askDecision(async()=>"格式错误",async()=>'{"kind":"message","text":"甲\\n\\n乙"}',"x"),{kind:"message",text:"甲\n\n乙"});
+  assert.deepEqual(await askDecision(async()=>"甲\n\n乙",async()=>'{"kind":"message","text":"甲\\n\\n乙"}',"x"),{kind:"message",text:"甲\n\n乙"});
+  await assert.rejects(askDecision(async()=>"NO",async()=>'{"kind":"message","text":"YES"}',"x",{strict:true}),{code:"AGY_FORMAT"});
+  for(const raw of ['{"kind":"work","text":"写入"}',"已发送。","⚠ agent executor error: bad"]) {
+    await assert.rejects(askDecision(async()=>raw,async()=>assert.fail("must not reformat"),"x",
+      {mode:"intake",allowProse:true,userTask:"能给同事发一封邮件吗？"}),{code:"AGY_FORMAT"});
+  }
+  assert.equal((await askDecision(async()=>"这是合成术语的定义。",async()=>assert.fail("extra prompt"),"x",
+    {mode:"intake",allowProse:true,userTask:"什么是合成术语？"})).text,"这是合成术语的定义。");
   await assert.rejects(askDecision(async()=>"格式错误",async()=>"仍然错误","x"),/未返回/);
 });
 test("personal execution needs the current user's instruction and cannot silently hand off work",()=>{

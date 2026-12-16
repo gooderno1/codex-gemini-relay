@@ -9,7 +9,7 @@ export function mediaFailure(text) {
   if (!match) return null;
   const bytes = Number(match[1]);
   const limit = bytes % (1024 * 1024) ? bytes + " 字节" : bytes / (1024 * 1024) + " MiB";
-  return Object.assign(new Error("本次请求中的图片等媒体超过了 agy 的 " + limit + " 上限。"), {code:"AGY_MEDIA_LIMIT"});
+  return Object.assign(new Error("本次请求中的图片等媒体超过了 agy 的 " + limit + " 上限。"), {code:"AGY_MEDIA_LIMIT",limitBytes:bytes});
 }
 
 export function checkAgyResponse(text) {
@@ -47,20 +47,27 @@ export function detachSession(db,key,hash,lease) {
   if (!saved.changes) throw new Error("本轮聊天状态已变更，已停止恢复。");
 }
 
-export function failureText(error, previousTools) {
+export function failureText(error, previousTools, stage) {
+  const effect = previousTools === "written" ? "本轮已有工具记录，写入工具报告完成。请先核对实际产物，避免重复写入。" :
+    previousTools === "read" ? "本轮已有工具记录，仅观察到读取。" :
+    previousTools ? "本轮已有工具记录，部分操作可能已生效。请先核对结果，避免重复执行。" :
+    "本轮未取得完整结果，未发现工具操作记录。";
   if (error.code === "AGY_MEDIA_LIMIT") {
-    const evidence = previousTools
-      ? "本轮已有工具记录，部分操作可能已生效。"
-      : "本轮未取得完整结果。";
-    return "本轮 agy 执行中断。" + error.message + evidence +
-      "插件不会自动重跑。请在原聊天继续发送消息，下一轮将新建 agy 会话并保留 Codex 聊天记录。";
+    const limit=error.message?.match(/\d{1,12} (?:MiB|字节)/)?.[0];
+    return "本轮 agy 中断，图片等媒体超过了" + (limit ? " "+limit+" " : "本次请求的") + "上限。" + effect +
+      "插件不会自动重跑。请在原聊天继续，下一轮将新建 agy 会话并保留 Codex 聊天记录。";
   }
-  let cause = error.message;
-  if (cause === malformed) cause = "agy 的回复格式无法识别。请先核对已有操作结果，避免重复执行。";
-  else if (cause?.startsWith("Incomplete Antigravity turn:")) cause = "agy 没有返回完整答复。请先核对已有操作结果。";
-  else if (cause?.startsWith("文件工具已停止。")) cause = "文件工具已停止。请核对已有操作结果。";
-  else if (cause?.startsWith("无法显示 agy 等待提醒。")) cause = "无法显示 agy 等待提醒。";
-  else if (error.code && error.code !== "AGY_EXECUTOR_ERROR")
-    cause = "调用本地服务失败，请检查本机 agy 和 Codex 的运行状态。";
-  return "本轮 agy 接待未完成。" + cause;
+  let cause="调用本地服务失败，请检查本机 agy 和 Codex 的运行状态。";
+  if (error.code==="AGY_FORMAT" || error.message===malformed) cause="agy 的回复格式无法识别。";
+  else if (error.code==="AGY_EXECUTOR_ERROR") cause="agy 执行器异常。";
+  else if (error.code==="AGY_BATCH_FAILED") cause="分批核验图片未完成，请减少图片或指定需要核验的页面。";
+  else if (error.code==="AGY_PROMPT_DISCONNECTED") cause=stage==="full"?"全量执行回执连接中断。":"回执连接中断。";
+  else if (error.code==="AGY_ALREADY_STARTED") cause="已有原生执行记录，已停止重放。";
+  else if (error.code==="AGY_INTERRUPTED") cause="任务或授权状态已改变。";
+  else if (error.message?.startsWith("Incomplete Antigravity turn:")) cause="agy 没有返回完整答复。";
+  else if (error.message?.startsWith("文件工具已停止。")) cause="文件工具已停止。";
+  else if (error.message?.startsWith("无法显示 agy 等待提醒。")) cause="无法显示 agy 等待提醒。";
+  else if (error.message==="本次交办已被阻止，未重试。") cause=error.message;
+  const phase = stage==="review" ? "验收" : stage==="repair" ? "答复格式修复" : "接待";
+  return "本轮 agy " + phase + "未完成。" + cause + effect;
 }

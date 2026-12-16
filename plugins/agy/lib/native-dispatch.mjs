@@ -33,6 +33,7 @@ function responseChannel(meta, sliceMs, task) {
       };
       const timer = setTimeout(() => {
         readers.delete(deliver);
+        task.waits++;
         waiting.set(id, {meta, read, task});
         resolve({kind:"waiting",waitId:id,text:"原 agy 任务仍在运行。立即调用 agy_submit({waitId:\""+id+"\"}) 接回同一次调用，保持等待。"});
       }, sliceMs);
@@ -53,7 +54,7 @@ export function nativeTask(meta) { return tasks.get(meta.threadId); }
 export function beginNative(meta, start, {sliceMs = 60_000, observe = () => {}} = {}) {
   const controller = new AbortController();
   const channel = () => responseChannel(meta, sliceMs, task);
-  const task = { turn: meta.turnId, channel, done: wait(), cancel() {
+  const task = { turn: meta.turnId, waits:0, channel, done: wait(), cancel() {
     task.stopped = true;
     task.pending?.answer.resolve(false);
     controller.abort();
@@ -88,7 +89,7 @@ export function beginNative(meta, start, {sliceMs = 60_000, observe = () => {}} 
     const result = queue.then(() => dispatch(...args));
     queue = result.catch(() => {});
     return result;
-  }, controller.signal)).then(result => task.next.resolve(result), error => task.next.reject(error))
+  }, controller.signal,()=>task.waits)).then(result => task.next.resolve(result), error => task.next.reject(error))
     .finally(() => { if (tasks.get(meta.threadId) === task) tasks.delete(meta.threadId); task.done.resolve(); });
   return first;
 }

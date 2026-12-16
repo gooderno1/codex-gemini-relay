@@ -12,23 +12,30 @@ The suite exercises reception and exit, project and chat isolation, execution mo
 
 ## Media limit and recovery
 
-Run these checks with the three installed Hooks ready. Each uses a real Codex app-server with a disposable chat, a separate registry and full execution selected for that chat. Keep the generated evidence under the ignored `local_dev_work` directory.
+Use synthetic inputs and keep evidence in the ignored `local_dev_work` directory. The chat tests require all three installed Hooks ready. They never grant trust. Check the running worker and hook versions separately, since a checkout can use a different hook version from the one installed.
 
 ```powershell
+node scripts/verify-handoff.mjs --checkout --multi
+node scripts/verify-image-chat.mjs
+node scripts/verify-multi-image.mjs
+node scripts/verify-recovery-once.mjs
 node scripts/verify-media-recovery.mjs
-node scripts/verify-media-recovery.mjs --live
-node scripts/verify-media-recovery.mjs --live --installed
+node scripts/verify-receipt-ui.mjs
 ```
 
-The first command simulates an ACP peer that sends a media warning and ends the turn normally. It checks the exact sequence of prompts and sessions. The second uses the local agy subscription and repeats the public plugin icon in a disposable session until the prompt exceeds 24 MiB. It then connects that session to the test chat. Expect one error receipt, a different session that recovers the original random code and a third reply with the new code from that same session. No hook trust settings are changed.
+- The handoff test exercises nine turns with real Codex and agy. Check the CSV totals, the saved result, repeated questions in separate turns, reception on/off and one final message per turn.
+- The image chat tests three shuffled repository images and two follow-ups at the normal budget. Compare the actual responses with the saved receipts and inspect the media ledger. The separate multi-image test uses real agy with a deliberately lowered 600 KiB relay budget. Require two read-only batches, one copy per image, correct order, lettering and follow-up, and no tool calls.
+- The recovery test requires Python on PATH. It injects media and formatting failures after real agy responses in a disposable plugin copy. Check the disk after each turn. A write followed by a media error leaves one line. A text-only attempt recovers once with no new line. A second authorized append followed by formatting repair leaves two lines total. Resubmit and review each turn again, checking cache hits and a single visible final.
+- The media recovery test uses a simulated ACP peer with real Codex. Two consecutive media errors must stop recovery, yield one failure receipt and detach the failed session. The next two turns must use the same new session.
+- The receipt UI check uses the real MCP page in headless Edge on Windows with a simulated host and clipboard. Check original text, sanitized diagnostics and unavailable or stale receipts.
 
-The third command runs the live scenario against the registered plugin instead of starting the server from the checkout. The unit tests also cover a write before the error, repeated submission and review, stale leases, interrupted recovery and two consecutive legacy failures. Run `node scripts/verify-edited-ppt.mjs --native` on Windows to check ordinary document reads in the native worker.
+For an optional provider-limit probe, add `--live` to the media recovery command. To exercise an updated registered plugin, also add `--installed`. This probe repeats public icons beyond the historical 24 MiB threshold. A CLI that accepts this payload cannot establish the recovery path with this probe. Record that separately from fault injection. Run `node scripts/verify-edited-ppt.mjs --native` on Windows to check ordinary document reads in the native worker. The document reader tests use an existing Python 3.9+ installation and skip the optional PDF case if pypdf is unavailable.
 
 ## Hook package and upgrade checks
 
-On Windows, run `node scripts/verify-native-upgrade.mjs` with local Git tags `v0.8.2` and `v0.8.3` available. The script uses their original installers in an isolated profile. It keeps both native connections open, installs the current checkout, repairs a missing compatibility entry, then installs a synthetic patch. After the workers exit, all four pipes must load a consistent pair of pages and report the new `workerVersion` in `agy_status`. The initial handshake and tool catalog remain fixed for each connection. No sign-in, model call or hook approval is required.
+On Windows, run `node scripts/verify-native-upgrade.mjs` with local Git tags `v0.8.2` through `v0.8.5` available. The script uses their original installers in an isolated profile. It keeps the old native connections open, installs the current checkout, repairs a missing compatibility entry, then installs a synthetic patch. After the workers exit, all five connections in the first check and six in the second must load a consistent pair of pages and report the new `workerVersion` in `agy_status`. The initial handshake and tool catalog remain fixed for each connection. No sign-in, model call or hook approval is required.
 
-The installer recognizes unmodified 0.8.3 and 0.8.4 worker packages by their raw folder fingerprint and full release digest with normalized text line endings. It saves the previous `server.mjs` as `Original-<digest>.bak` in the runtime directory before adding a compatibility check to the old entry. Older installers may require the matching original file to be restored before a downgrade. Newer workers include routing in their original package.
+The installer verifies the release digests of workers from 0.8.3 through 0.8.5, including previously migrated entries with a verified backup. It saves the original `server.mjs` as `Original-<digest>.bak` in the runtime directory before adding a compatibility check to the old entry. Older installers may require the matching original file to be restored before a downgrade.
 
 For a signed-in check, pass `--native` to `scripts/verify-edited-ppt.mjs` on Windows using the same prerequisites as the edited-message test below. This selects the bundled bridge, an isolated worker snapshot and its generated catalog for both ordinary messages. The default still tests the portable entry.
 

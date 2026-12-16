@@ -9,14 +9,31 @@ import { registry, frontdeskMode, changeFrontdesk } from "../plugins/agy/lib/reg
 import { flow, finalReceipt, inputBinding } from "../plugins/agy/lib/workflow.mjs";
 import { hasRoutingHooks, hookPluginId } from "../plugins/agy/lib/routing.mjs";
 import { subscriptionOnly } from "../plugins/agy/lib/antigravity.mjs";
+import { version } from "../plugins/agy/lib/version.mjs";
 import { checkDelivery } from "../plugins/agy-hooks/delivery.mjs";
 
 // The host supplies these two tools only in this disposable chat. They access two
 // fixed files. The host records each invocation, and the model computes the totals.
 await subscriptionOnly();
 const cwd = await mkdtemp(path.join(tmpdir(),"agy-hours-"));
-const evidenceDir = path.resolve("local_dev_work","handoff-" + randomUUID().slice(0,8));
+const evidenceDir = path.resolve(import.meta.dirname,"../local_dev_work","handoff-" + randomUUID().slice(0,8));
 await mkdir(evidenceDir,{recursive:true});
+// The checkout replaces only the MCP service for this one disposable chat.
+// Codex still loads the installed hooks and honors the user's review state.
+const checkout = process.argv.includes("--checkout");
+const server = checkout ? "probe-agy-local" : "agy-local";
+let threadConfig, developerInstructions;
+if (checkout) {
+  process.env.CODEX_AGY_DATA=path.join(evidenceDir,"state");
+  process.env.CODEX_AGY_QUOTA_WORKER="1";
+  const plugin=path.resolve(import.meta.dirname,"../plugins/agy");
+  const defaults=JSON.parse(await readFile(path.join(plugin,".mcp.json"),"utf8")).mcpServers["agy-local"];
+  threadConfig={mcp_servers:{[server]:{...defaults,command:process.execPath,args:[path.join(plugin,"server.mjs")],
+    cwd,env_vars:[...defaults.env_vars,"CODEX_AGY_CODEX_BINARY"]}}};
+  developerInstructions="Disposable integration test. Follow the agy reception hooks. Use only the "+server+
+    " MCP server for agy coordination, never the installed agy-local server. Relay each final receipt verbatim once. " +
+    "Use the two hours fixture tools only for an authorized work order. Do not use other tools, run commands or delegate.";
+}
 const source = path.join(cwd,"hours.csv"), output = path.join(cwd,"summary.json");
 const groups = ["开发","联调","测试"];
 const rows = ["开发","联调","测试","开发","测试","联调"].map(group=>[group,randomInt(5,75)]);
@@ -47,20 +64,22 @@ const fixtureTools = [
     }},
 ];
 const approvals = [];
-const chat = await codexPrimary(cwd,{tag:"工时汇总隔离验收",useProjectInstructions:true,fixtureTools,turnTimeoutMs:240000,
+const chat = await codexPrimary(cwd,{tag:"工时汇总隔离验收",useProjectInstructions:!checkout,
+  threadConfig,developerInstructions,fixtureTools,turnTimeoutMs:240000,
   confirmTool(method,p) {
     const tool = p._meta?.tool_name, params = p._meta?.tool_params || {};
-    const allow = method === "mcpServer/elicitation/request" && p.serverName === "agy-local" &&
+    const allow = method === "mcpServer/elicitation/request" && p.serverName === server &&
       !p.requestedSchema?.required?.length &&
       ((["agy_open","agy_status","agy_submit"].includes(tool) && !Object.keys(params).length) ||
+        (checkout && tool==="agy_status" && Object.keys(params).length===1 && params.refresh===true) ||
         (tool === "agy_submit" && Object.keys(params).length === 1 && /^[\da-f-]{36}$/i.test(params.waitId)) ||
         (tool === "agy_review" && /^[\da-f-]{36}$/i.test(params.workId) && typeof params.report === "string" &&
         ["completed","blocked"].includes(params.outcome)));
-    approvals.push({method,tool,allow});
+    approvals.push({method,server:p.serverName,tool,allow});
     return allow ? {action:"accept",content:{}} : {action:"decline",content:null};
   }});
 const root=await rootKey(cwd), db=registry(true), key=[root,chat.threadId];
-const report={cwd,date:new Date().toISOString(),entry:null,hooks:[],checks,approvals,turns:[],expected};
+const report={cwd,date:new Date().toISOString(),entry:null,server,hookSource:"installed",hooks:[],checks,approvals,turns:[],expected};
 const multi=process.argv.includes("--multi");
 const save=()=>writeFile(path.join(evidenceDir,"report.json"),JSON.stringify(report,null,2));
 const mode=()=>frontdeskMode(db,...key);
@@ -68,11 +87,11 @@ async function ask(label, prompt) {
   console.log("开始",label);
   const result=await chat.ask([textInput(prompt)]);
   const k=[...key,result.turnId], receipt=finalReceipt(db,k), state=flow(db,k);
-  const itemLog=result.items.map(i=>({type:i.type,tool:i.tool,status:i.status,phase:i.phase,
+  const itemLog=result.items.map(i=>({type:i.type,server:i.server,tool:i.tool,status:i.status,phase:i.phase,
     result:i.type==="mcpToolCall" ? i.result?.structuredContent : undefined,error:i.error}));
   const finals=itemLog.filter(i=>i.type==="agentMessage" && i.phase==="final_answer").length;
   const continued=itemLog.filter(i=>i.type==="hookPrompt").length;
-  const comparison=receipt ? checkDelivery(receipt.answer,result.text) : null;
+  const comparison=receipt ? checkDelivery(receipt.answer,result.text,JSON.parse(receipt.gaps).includes("AGY_EXACT_TEXT")) : null;
   report.turns.push({label,turn:result.turnId,query:prompt,items:itemLog,phase:state?.phase,workId:state?.work_id,
     finals,continued,comparison,corrections:state?.corrections,
     response:result.text,receipt:receipt?.answer,exact:!!receipt && result.text===receipt.answer,
@@ -81,6 +100,12 @@ async function ask(label, prompt) {
   await save();
   console.log(label,itemLog.map(i=>i.tool??i.type).join(" → "));
   assert.equal(finals,1,"每轮只允许一条最终消息");
+  if (checkout) {
+    const calls=itemLog.filter(i=>i.type==="mcpToolCall");
+    assert.ok(calls.every(i=>i.server===server && i.status==="completed"),"只允许源码服务成功应答");
+    assert.ok(!itemLog.some(i=>["commandExecution","fileChange"].includes(i.type)),"仅允许合成工时工具读写文件");
+    assert.ok(approvals.every(a=>a.allow) && !chat.approvals.length,"不应出现额外审批");
+  }
   if (receipt) {
     assert.equal(continued,0,"已回执的验收样例不应触发接续");
     assert.equal(state.corrections,0);
@@ -95,6 +120,14 @@ try {
   const ready=hasRoutingHooks(data);
   const explicit=process.argv.includes("--explicit");
   if (!explicit && !ready) throw Error("宿主尚未信任完整的 agy 接待 hooks。可用 --explicit 单独验收真实交办。");
+  if (checkout) {
+    const status=await chat.rpc.request("mcpServer/tool/call",{threadId:chat.threadId,server,tool:"agy_status",arguments:{refresh:true}});
+    report.initialStatus=(status.result??status).structuredContent;
+    assert.equal(report.initialStatus.workerVersion,version,"实际工作进程须为仓库版本");
+    assert.ok(report.initialStatus.bound && !report.initialStatus.active,"一次性聊天初始状态应为未接待");
+    if (!explicit) assert.equal(report.initialStatus.hooks.status,"ready");
+    console.log(server,report.initialStatus.workerVersion,"installed hooks",report.initialStatus.hooks.status);
+  }
   report.entry=explicit?"explicit /agy":"普通消息，使用卡片同一状态写入函数";
   if (!explicit) {
     await ask("先退出接待","/agyoff");
@@ -115,7 +148,7 @@ try {
   assert.ok(tools.indexOf("agy_submit")<tools.indexOf("read_hours_csv"));
   assert.ok(tools.indexOf("read_hours_csv")<tools.indexOf("save_hours_summary"));
   assert.ok(tools.lastIndexOf("save_hours_summary")<tools.lastIndexOf("agy_review"));
-  assert.equal(job.items.find(i=>i.tool==="agy_submit").result?.kind,"work");
+  assert.equal(job.items.find(i=>i.tool==="agy_submit" && i.result?.kind!=="waiting")?.result?.kind,"work");
   const review=job.items.findLast(i=>i.tool==="agy_review").result?.kind;
   assert.ok(review==="message" || (review==="waiting" && job.items.findLast(i=>i.tool==="agy_submit").result?.kind==="message"));
   assert.deepEqual(checks,["read input","write and read back output"]);

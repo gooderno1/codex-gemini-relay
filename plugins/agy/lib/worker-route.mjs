@@ -27,7 +27,15 @@ export function packageDigest(entries) {
 
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const read = async f => JSON.parse(await readFile(f,"utf8"));
-const patch = v => /^0\.8\.(0|[1-9]\d*)$/.test(v) ? Number(v.split(".")[2]) : -1;
+// Only the 0.8.3+ and 0.9.x lines have a known common bridge contract.
+// The catalog and all artifacts are still checked independently below.
+function release(v) {
+  const match = /^0\.([89])\.(0|[1-9]\d*)$/.exec(v);
+  if (!match) return;
+  const minor = Number(match[1]), patch = Number(match[2]);
+  if (!Number.isSafeInteger(patch) || (minor === 8 && patch < 3)) return;
+  return {minor, patch};
+}
 // The native bridge serves its original catalog for the entire connection.
 // Require the identical v0.8.3 wire contract, except for the version label.
 export function compatibleCatalog(data, version) {
@@ -44,12 +52,14 @@ export async function replacement(entry, version, env = process.env) {
   try {
     const current = path.dirname(fileURLToPath(entry));
     const runtime = path.dirname(current);
-    if (!/^Worker-[a-f0-9]{24}$/.test(path.basename(current)) || patch(version)<3 ||
+    const from = release(version);
+    if (!/^Worker-[a-f0-9]{24}$/.test(path.basename(current)) || !from ||
         path.relative(runtime,path.join(env.LOCALAPPDATA,"codex-agy/runtime"))) return;
     const cache = path.join(env.CODEX_HOME || path.join(homedir(),".codex"),"plugins/cache/codex-agy-local/agy");
     const candidates = [];
     for (const v of await readdir(cache)) {
-      if (patch(v)<=patch(version)) continue;
+      const to = release(v);
+      if (!to || to.minor < from.minor || (to.minor === from.minor && to.patch <= from.patch)) continue;
       const dir = path.join(cache,v);
       if (!(await lstat(dir)).isDirectory()) continue;
       const manifest = await read(path.join(dir,".codex-plugin/plugin.json"));

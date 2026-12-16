@@ -1,4 +1,4 @@
-// Windows integration check. Requires local v0.8.2 and v0.8.3 tags, Git and Codex CLI.
+// Windows integration check. Requires v0.8.2 through v0.8.5 tags, Git and Codex CLI.
 // Use real installers and native pipes, but no sign-in, model calls or trust changes.
 import assert from "node:assert/strict";
 import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
@@ -16,7 +16,8 @@ const base = await mkdtemp(path.join(temp, "relay-native-upgrade-"));
 const root = path.join(base, "Relay checkout"), project = path.join(base, "合成项目 1");
 const home = path.join(base, ".codex"), market = "codex-agy-local";
 const cache = v => path.join(home, "plugins/cache", market, "agy", v);
-const legacy = "0.8.2", firstWorker = "0.8.3", next = version.replace(/\d+$/, n => String(Number(n) + 1));
+const legacy = "0.8.2", firstWorker = "0.8.3", mediaWorker = "0.8.4", routedWorker = "0.8.5";
+const next = version.replace(/\d+$/, n => String(Number(n) + 1));
 const files = ["plugins", "scripts", "desktop-prompts", "desktop-skills", ".agents", "package.json"];
 const pages = [["ui.html", "main.html"], ["frontdesk.html", "frontdesk.html"]];
 const snapshots = new Map();
@@ -27,6 +28,9 @@ Object.assign(process.env, {
   HOME: base, USERPROFILE: base, CODEX_HOME: home, LOCALAPPDATA: path.join(base, "local"),
   APPDATA: path.join(base, "roaming"), CODEX_AGY_DATA: path.join(base, "state"),
   CODEX_AGY_QUOTA_WORKER: "1", CODEX_AGY_CODEX_BINARY: codex, CODEX_AGY_BINARY: process.execPath,
+  // Pre-0.9 workers can wait on output pipes inherited by the Codex CLI's
+  // background marketplace refresh. This test only uses local tags and files.
+  GIT_ALLOW_PROTOCOL: "file",
 });
 for (const key of ["CODEX_THREAD_ID", "CODEX_AGY_SESSION_ID", "PLUGIN_ROOT", "PLUGIN_DATA",
   "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"])
@@ -87,7 +91,7 @@ async function check(rpc, expected, previousUI = expected) {
   const { structuredContent: state } = await rpc.request("tools/call", { name: "agy_status", arguments: { refresh: true } });
   assert.equal(state.active, false);
   assert.equal(state.bound, false);
-  assert.equal(state.workerVersion, [legacy, firstWorker].includes(expected) ? undefined : expected,
+  assert.equal(state.workerVersion, [legacy, firstWorker, mediaWorker].includes(expected) ? undefined : expected,
     "Unexpected agy_status worker on pipe " + rpc.child.pid);
   assert.equal(state.hooks.checks.length, 3);
   assert.ok(state.hooks.checks.every(h => h.status === "review_required"));
@@ -96,16 +100,18 @@ async function check(rpc, expected, previousUI = expected) {
 // Wait for actual child exit, not just an estimated idle interval.
 async function idle() {
   const filter = pipes.map(p => "ParentProcessId = " + p.child.pid).join(" OR ");
+  const started = Date.now();
   const script = `$ErrorActionPreference='Stop'
-    for ($i=0; $i -lt 40; $i++) {
-      if (!(Get-CimInstance Win32_Process -Filter '${filter}')) { exit 0 }
-      Start-Sleep -Milliseconds 200
+    for ($i=0; $i -le 60; $i++) {
+      $live = @(Get-CimInstance Win32_Process -Filter '${filter}')
+      if (!$live.Count) { exit 0 }
+      if ($i -lt 60) { Start-Sleep -Milliseconds 250 }
     }
-    Get-CimInstance Win32_Process -Filter '${filter}' |
-      Select-Object Name,ParentProcessId,ProcessId,CreationDate,CommandLine | ConvertTo-Json
+    $live | Select-Object Name,ParentProcessId,ProcessId,CreationDate,CommandLine | ConvertTo-Json
     throw "Workers did not exit while idle"`;
   await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], options);
   assert.ok(pipes.every(p => !p.closed && p.child.exitCode === null));
+  console.log("Verified",pipes.length,"live pipes without workers in",Date.now()-started,"ms");
 }
 
 const marker = (v, page) => "\n<!-- snapshot " + v + " " + page + " -->\n";
@@ -132,11 +138,37 @@ try {
   await idle();
   console.log("Both tagged connections idle after the first upgrade");
 
+  // Keep 0.8.3 active through 0.8.5's own compatibility patch. Delay opening
+  // 0.8.4 until afterwards to also cover an unmodified, pre-routing package.
+  await unpack(mediaWorker);
+  const media = await install(mediaWorker);
+  const server = config => path.join(config.args[2],"server.mjs");
+  const originalMedia = await readFile(server(media));
+  const originalFirst = await readFile(server(initial));
+  await unpack(routedWorker);
+  const routed = await install(routedWorker);
+  const previousEntry = await readFile(server(initial));
+  assert.ok(!previousEntry.equals(originalFirst));
+  assert.ok((await readFile(server(media))).equals(originalMedia));
+  const receivedPatch = await connect(routed,routedWorker);
+  const originalRouted = await readFile(server(routed));
+  const stock = await connect(media,mediaWorker);
+  await check(stock,mediaWorker);
+  await check(earlier,routedWorker,firstWorker);
+  await check(receivedPatch,routedWorker);
+  await idle();
+  console.log("Tagged 0.8.5 routed the live 0.8.3 pipe, with 0.8.4 still unmodified");
+
   for (const name of files) await cp(path.join(repo, name), path.join(root, name), { recursive: true });
   await mark(version);
   const current = await install(version);
   assert.notEqual(current.args[2], initial.args[2]);
   assert.deepEqual(await readdir(cache(legacy)), ["server.mjs"]);
+  assert.ok(!(await readFile(server(initial))).equals(previousEntry));
+  assert.ok(!(await readFile(server(media))).equals(originalMedia));
+  assert.ok(!(await readFile(server(routed))).equals(originalRouted));
+  await check(stock, version, mediaWorker);
+  await check(receivedPatch, version, routedWorker);
   await check(earlier, version, firstWorker);
   await check(old, version, firstWorker);
   await idle();
@@ -150,7 +182,7 @@ try {
   const pinned = await connect(current, version);
   await check(pinned, version);
   await idle();
-  console.log("All three pipes reached worker", version, "after upgrade and forwarder repair");
+  console.log("All five pipes reached worker", version, "after upgrade and forwarder repair");
 
   for (const name of ["package.json", "plugins/agy/.codex-plugin/plugin.json", "plugins/agy/.mcp.json"]) {
     const file = path.join(root, name);
@@ -164,11 +196,13 @@ try {
   for (let pass = 0; pass < 2; pass++) {
     await check(old, next, version);
     await check(earlier, next, firstWorker);
+    await check(stock, next, mediaWorker);
+    await check(receivedPatch, next, routedWorker);
     await check(pinned, next, version);
     await check(fresh, next);
     await idle();
   }
-  console.log("All four pipes resumed on worker", next, "with both pages and agy_status verified");
+  console.log("All six pipes resumed on worker", next, "with both pages and agy_status verified");
 } catch (error) {
   console.error("Upgrade check failed:", error.message, error.stdout?.slice(-1600));
   throw error;

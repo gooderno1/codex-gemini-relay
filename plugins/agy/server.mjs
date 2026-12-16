@@ -1,8 +1,7 @@
 import { createInterface } from "node:readline";
 import { readFile } from "node:fs/promises";
 import { quotas } from "./lib/quota.mjs";
-import { registry } from "./lib/registry.mjs";
-import { rootKey } from "./lib/history.mjs";
+import { lookupReceipt } from "./lib/receipt-info.mjs";
 import { messageView, status, submit } from "./lib/submit.mjs";
 import { executionRule } from "./lib/workflow.mjs";
 import { startOverlay } from "./overlay/overlay.mjs";
@@ -137,6 +136,8 @@ async function dispatch(method, p, observe) {
           if (Object.keys(args).some(k => k !== "refresh") || ("refresh" in args && typeof args.refresh !== "boolean"))
             throw new Error("refresh must be a boolean");
           const state = {...await status(process.cwd(), p._meta, args.refresh), workerVersion:version};
+          if (args.refresh && state.bound)
+            state.latestReceipt = await lookupReceipt(process.cwd(),p._meta).catch(()=>undefined);
           return result(state, JSON.stringify(state));
         }
         if (Object.keys(p.arguments || {}).length) throw new Error("This tool takes no arguments");
@@ -186,20 +187,9 @@ async function dispatch(method, p, observe) {
         const key = p.arguments?.receipt;
         if (!/^[a-f0-9]{48}$/.test(key || ""))
           throw new Error("Invalid receipt");
-        const db = registry();
-        if (!db) throw new Error("Receipt unavailable");
-        try {
-          const root = await rootKey(process.cwd());
-          const row = db
-            .prepare(
-              "SELECT answer,digest,gaps FROM receipts WHERE id=? AND root=? AND thread=?",
-            )
-            .get(key, root, p._meta?.threadId || "");
-          if (!row) throw new Error("Receipt unavailable");
-          return result(messageView(row), row.answer);
-        } finally {
-          db.close();
-        }
+        const found=await lookupReceipt(process.cwd(),p._meta,key).catch(()=>null);
+        if (!found) throw new Error("Receipt unavailable");
+        return result({...messageView(found.row),diagnostic:found.diagnostic},found.row.answer);
       }
       throw new Error("Unknown tool");
     }
@@ -217,7 +207,7 @@ async function runFrontdesk(meta, review, observe) {
     task.cancel();
     await task.done.promise;
   }
-  return beginNative(meta, (dispatch,signal) => submit(process.cwd(),meta,false,review,dispatch,signal), {observe});
+  return beginNative(meta, (dispatch,signal,waits) => submit(process.cwd(),meta,false,review,dispatch,signal,waits), {observe});
 }
 if (process.argv[2] === "--native-catalog") {
   const catalog = {};
