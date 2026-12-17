@@ -62,7 +62,11 @@ test("Mac keeps the same transport during cache removal and loads both resources
     await check(version);
     await install(next);
     await check(next);
-    assert.equal((await rpc.request("tools/list")).tools.length,7);
+    const names=(await rpc.request("tools/list")).tools.map(t=>t.name).sort();
+    assert.deepEqual(names,[
+      "agy_message","agy_open","agy_perform","agy_quota","agy_review","agy_status","agy_submit",
+      "relay_open","relay_perform","relay_quota","relay_review","relay_status","relay_submit",
+    ]);
   });
 
 test("Mac pins active work, validates the installed snapshot and refuses ambiguous or incompatible paths",async t=>{
