@@ -18,7 +18,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var ticking: Timer?
     private var goneAt:Date?
     private var showing = false
-    private var previouslyDocked = false
+    private let windowEvents = DockWindowEvents()
     private var repositioning = false
     private var saveFrame:DispatchWorkItem?
     private var pidURL: URL { board.relay.home.appendingPathComponent("board.pid") }
@@ -49,7 +49,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.delegate = self
         board.onLayout = { [weak self] reset in self?.layout(reset:reset) }
         board.hide = { [weak self] in self?.hide() }
-        board.onChecked = { [weak self] in self?.positionIfDocked() }
+        windowEvents.changed = { [weak self] in self?.tick() }
         board.checkLogin()
         observe(SIGUSR1) { [weak self] in self?.reveal() }
         observe(SIGTERM) { NSApp.terminate(nil) }
@@ -69,7 +69,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         source.setEventHandler(handler:call); source.resume(); sources.append(source)
     }
     func applicationWillTerminate(_ notification: Notification) {
-        ticking?.invalidate(); saveFrame?.cancel()
+        ticking?.invalidate(); saveFrame?.cancel(); windowEvents.stop()
         try? FileManager.default.removeItem(at:pidURL)
         try? FileManager.default.removeItem(at:versionURL)
         NSStatusBar.system.removeStatusItem(bar)
@@ -79,7 +79,8 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func switched() {
         if NSWorkspace.shared.frontmostApplication?.bundleIdentifier != "com.openai.codex" {
             board.invalidate()
-            if board.docked { panel.orderOut(nil) }
+            windowEvents.stop()
+            if board.placement.isAttached { panel.orderOut(nil) }
         }
         if showing { tick() }
     }
@@ -87,7 +88,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         board.invalidate()
         if showing { board.refresh(); tick() }
     }
-    @objc private func screens() { if showing { layout(reset:true) } }
+    @objc private func screens() { if showing { layout(reset:true, reveal:false) } }
     @objc private func pressed() {
         if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
             let menu = NSMenu()
@@ -103,31 +104,28 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
             menu.addItem(.separator())
             item("退出组件",#selector(quit))
             if let button = bar.button { menu.popUp(positioning:nil,at:NSPoint(x:0,y:button.bounds.maxY+4),in:button) }
-        } else if !showing || !panel.isVisible || board.docked { reveal() }
+        } else if !showing || !panel.isVisible { reveal() }
         else { hide() }
     }
     private func present() {
         showing = true
         layout(reset:true)
-        board.refresh(force:false); tick()
+        board.refresh(force:false)
     }
     @objc func reveal() {
-        if board.prefs.dock { board.temporary = true }
         if !board.installing && !board.saving { board.page = .main }
         present()
     }
     private func hide() {
         guard !board.installing else { return }
         board.invalidate()
-        if board.temporary {
-            board.temporary = false; board.page = .main; layout(reset:true)
-        } else { showing = false; panel.orderOut(nil) }
+        showing = false; windowEvents.stop(); panel.orderOut(nil)
     }
     @objc private func update() { reveal(); board.open(.update) }
     @objc private func settings() { reveal(); board.open(.settings) }
     @objc private func toggleDisplay() {
         guard !board.installing else { return }
-        showing = true; board.page = .main; board.setDisplay(!board.prefs.dock); tick()
+        showing = true; board.page = .main; board.setDisplay(!board.prefs.dock)
     }
     @objc private func quit() {
         guard !board.installing else { return }
@@ -139,37 +137,44 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if goneAt == nil { goneAt = Date() }
             if let goneAt, Date().timeIntervalSince(goneAt)>12 { NSApp.terminate(nil) }
         } else { goneAt = nil }
-        guard showing else { return }
-        if board.page == .main {
-            let header = ChatTarget.current()
-            board.inspect(header)
-            if board.docked { dock(header) }
-            if panel.isVisible { board.refresh(force:false) }
-        }
+        guard showing && board.page == .main else { return }
+        let header = ChatTarget.current()
+        board.inspect(header)
+        if board.wantsDock { position(header,reset:false,reveal:false) }
+        if panel.isVisible { board.refresh(force:false) }
     }
-    private func positionIfDocked() { if showing && board.docked { dock(ChatTarget.current()) } }
-    private func layout(reset:Bool) {
+    private func layout(reset:Bool, reveal:Bool = true) {
         guard showing else { return }
-        if board.docked {
-            if !ChatTarget.isTrusted {
-                board.temporary = true
-                board.dockHint = "尚未获得辅助功能权限，临时使用独立窗口。"
-            } else {
-                board.dockHint = ""
-                let header = ChatTarget.current()
-                board.inspect(header)
-                dock(header)
-                if header == nil || header?.flag("canDock") != true ||
-                    (header?["width"] as? CGFloat ?? 0) < 1060 || (header?["height"] as? CGFloat ?? 0) <= 470 {
-                    if !previouslyDocked {
-                        board.temporary = true
-                        board.dockHint = "请拉宽目标 Codex 窗口，收起侧栏或图片预览，再切换为吸附。"
-                    } else { return }
-                } else { return }
+        let header = board.page == .main ? ChatTarget.current() : nil
+        if board.page == .main { board.inspect(header) }
+        position(header,reset:reset,reveal:reveal)
+    }
+    private func position(_ header:JSON?, reset:Bool, reveal:Bool) {
+        let previous = board.placement
+        let next = previous.next(requested:board.wantsDock, reveal:reveal,
+                                 trusted:ChatTarget.isTrusted, header:header,
+                                 screens:NSScreen.screens.map { $0.visibleFrame })
+        if next != previous { board.placement = next }
+        if board.wantsDock, let pid = header?["pid"] as? Int {
+            windowEvents.follow(pid:pid_t(pid), key:header?.string("hwnd") ?? "")
+        } else { windowEvents.stop() }
+        switch next {
+        case .hidden:
+            if panel.isVisible { panel.orderOut(nil) }
+            return
+        case .attached(let rect):
+            if !previous.isAttached {
+                saveFrame?.cancel()
+                panel.styleMask.remove(.resizable)
+                panel.level = .floating
             }
-        } else if !board.temporary { board.dockHint = "" }
-        let restore = reset || previouslyDocked
-        previouslyDocked = false
+            if panel.frame != rect { setFrame(rect) }
+            if reveal || !panel.isVisible { panel.orderFrontRegardless() }
+            return
+        case .independent, .waiting:
+            if !reveal && !reset && !previous.isAttached && previous != .hidden { return }
+        }
+        let restore = reset || previous.isAttached || previous == .hidden
         panel.level = board.prefs.pin ? .floating : .normal
         panel.styleMask.insert(.resizable)
         if restore {
@@ -187,38 +192,16 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         panel.orderFrontRegardless()
     }
-    private func dock(_ header:JSON?) {
-        guard let h = header, h.flag("canDock"), board.mode.flag("available"), board.mode.flag("canDock"), !board.mode.flag("readOnly"),
-              let x = h["x"] as? CGFloat, let y = h["y"] as? CGFloat, let w = h["width"] as? CGFloat, let height = h["height"] as? CGFloat,
-              w >= 1060, height > 470 else {
-            if !previouslyDocked && !board.mode.isEmpty && !board.mode.flag("available") {
-                board.temporary = true
-                board.dockHint = "无法唯一确认目标聊天，暂用独立窗口。"
-                layout(reset:true)
-            } else { panel.orderOut(nil) }
-            return
-        }
-        let width = min(380,max(278,(w-760)*0.72))
-        let rect = NSRect(x:x+w-width-13,y:y+height-80-min(560,height-165),width:width,height:min(560,height-165))
-        guard NSScreen.screens.contains(where:{ $0.visibleFrame.contains(rect) }) else {
-            panel.orderOut(nil); return
-        }
-        if !previouslyDocked {
-            panel.styleMask.remove(.resizable); panel.level = .floating; previouslyDocked = true
-        }
-        if panel.frame != rect { setFrame(rect) }
-        if !panel.isVisible { panel.orderFrontRegardless() }
-    }
     private func setFrame(_ rect:NSRect) {
         repositioning = true; panel.setFrame(rect,display:true); repositioning = false
     }
     func windowDidMove(_ notification: Notification) { remember() }
     func windowDidEndLiveResize(_ notification:Notification) { remember() }
     private func remember() {
-        guard showing && !repositioning && !previouslyDocked && board.prefs.remember else { return }
+        guard showing && !repositioning && !board.prefs.dock && board.page == .main && board.prefs.remember else { return }
         saveFrame?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.previouslyDocked && self.board.prefs.remember else { return }
+            guard let self, !self.board.prefs.dock && self.board.page == .main && self.board.prefs.remember else { return }
             self.board.prefs.frame = NSStringFromRect(self.panel.frame); self.board.persist()
         }
         saveFrame = work; DispatchQueue.main.asyncAfter(deadline:.now()+0.25,execute:work)

@@ -63,7 +63,7 @@ struct Dashboard: View {
             .buttonStyle(.plain).foregroundColor(.secondary).help(label).accessibilityLabel(label)
     }
     private var display:some View {
-        Menu(model.temporary ? "临时" : model.prefs.dock ? "吸附" : "独立") {
+        Menu(model.placement.title) {
             Button("独立窗口") { model.setDisplay(false) }
             Button("吸附在 Codex 内") { model.setDisplay(true) }
         }.menuStyle(.borderlessButton).fixedSize().foregroundColor(.secondary)
@@ -78,7 +78,7 @@ struct Dashboard: View {
             Button("更新") { model.open(.update) }.buttonStyle(.plain).foregroundColor(blue)
                 .padding(.horizontal,7).padding(.vertical,4).background(blue.opacity(0.1),in:RoundedRectangle(cornerRadius:6)).help("检查插件更新")
             icon("gearshape","窗口设置") { model.open(.settings) }
-            if !model.docked { icon("xmark","收回菜单栏") { model.hide() } }
+            if !model.placement.isAttached { icon("xmark","收回菜单栏") { model.hide() } }
         }.lineLimit(1).fixedSize(horizontal:false,vertical:true)
     }
 
@@ -172,7 +172,9 @@ struct Dashboard: View {
         let compact = model.prefs.compact || width < 310
         return VStack(spacing:9) {
             header(width)
-            if !model.dockHint.isEmpty { Text(model.dockHint).font(.caption).foregroundColor(.secondary) }
+            if !model.placement.hint.isEmpty {
+                Text(model.placement.hint).font(.caption).foregroundColor(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
             chat
             HStack(spacing:5) {
                 Text(model.checked.map { "上次刷新 " + QuotaGroup.local($0,"HH:mm") } ?? "尚未刷新").monospacedDigit()

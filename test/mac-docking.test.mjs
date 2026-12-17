@@ -1,0 +1,67 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {mkdtempSync,rmSync,writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+import {hasDeveloperTools} from "../plugins/agy/lib/mac-tools.mjs";
+
+// Exercise the actual Swift placement policy without an Accessibility grant,
+// a signed-in user, a GUI session or an active chat token.
+test("Mac docking retries after reveal, blocked geometry and loss of focus", {
+  skip:process.platform !== "darwin" || !hasDeveloperTools()
+}, t => {
+  const dir=mkdtempSync(path.join(tmpdir(),"relay-dock-"));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const main=path.join(dir,"main.swift"), binary=path.join(dir,"verify");
+  writeFileSync(main, String.raw`
+import AppKit
+let screen = CGRect(x:0,y:0,width:1920,height:1080)
+let secondary = CGRect(x:-1600,y:100,width:1600,height:900)
+let target:JSON = ["x":CGFloat(30),"y":CGFloat(50),"width":CGFloat(1400),"height":CGFloat(850),
+                   "pid":99,"canDock":true,"macWindowCount":1]
+var state = Docking.independent
+@discardableResult
+func sample(_ header:JSON?, reveal:Bool = false, trusted:Bool = true, dock:Bool = true) -> Docking {
+    state = state.next(requested:dock,reveal:reveal,trusted:trusted,header:header,screens:[screen,secondary])
+    return state
+}
+func frame(_ placement:Docking) -> CGRect {
+    guard case .attached(let rect) = placement else { fatalError("expected a docked window") }
+    return rect
+}
+let first = frame(sample(target,reveal:true))
+precondition(first.maxX == 30+1400-13 && first.maxY == 50+850-80)
+for _ in 0..<4 { precondition(frame(sample(target,reveal:true)) == first) }
+var moved = target
+moved["x"] = CGFloat(125); moved["y"] = CGFloat(75)
+let followed = frame(sample(moved))
+precondition(followed == first.offsetBy(dx:95,dy:25))
+moved["width"] = CGFloat(1100)
+let resized = frame(sample(moved))
+precondition(resized.width < first.width && resized.maxX == 125+1100-13)
+moved["x"] = CGFloat(-1540); moved["y"] = CGFloat(110)
+precondition(secondary.contains(frame(sample(moved))))
+for unsupported in [["canDock":false],["macWindowCount":2],["width":CGFloat(1059)],
+                    ["height":CGFloat(470)],["x":CGFloat(1800)]] as [JSON] {
+    let blocked = target.merging(unsupported) { _, new in new }
+    precondition(sample(blocked) == .hidden)
+    precondition(!sample(blocked,reveal:true).hint.isEmpty)
+    precondition(sample(target).isAttached)
+}
+precondition(sample(nil) == .hidden)
+precondition(sample(nil) == .hidden)
+precondition(sample(target).isAttached)
+precondition(!sample(nil,reveal:true,trusted:false).hint.isEmpty)
+precondition(sample(target).isAttached)
+precondition(sample(target,dock:false) == .independent)
+precondition(sample(nil,dock:false) == .independent)
+precondition(sample(target,dock:false) == .independent)
+print("ok")
+`);
+  const mac=fileURLToPath(new URL("../plugins/agy/mac/",import.meta.url));
+  execFileSync("/usr/bin/xcrun",["swiftc","-warnings-as-errors",path.join(mac,"Relay.swift"),
+    path.join(mac,"Docking.swift"),main,"-o",binary],{timeout:180000});
+  assert.equal(execFileSync(binary,[],{encoding:"utf8",timeout:10000}).trim(),"ok");
+});

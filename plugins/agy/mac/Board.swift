@@ -17,7 +17,7 @@ final class Board: ObservableObject {
     @Published var startup = false
     @Published var reset = false
     @Published var page = Page.main
-    @Published var temporary = false
+    @Published var placement: Docking = .independent
     @Published var groups = [QuotaGroup]()
     @Published var checked: Date?
     @Published var fetching = false
@@ -32,7 +32,6 @@ final class Board: ObservableObject {
     @Published var login = false
     @Published var saving = false
     @Published var loginKnown = false
-    @Published var dockHint = ""
     var prior: JSON?, cache: JSON?
     private var inspecting = false
     private var lastInspect = Date.distantPast
@@ -43,8 +42,7 @@ final class Board: ObservableObject {
     var onLayout: (Bool)->Void = { _ in }
     var hide: ()->Void = {}
     var onLoaded: ()->Void = {}
-    var onChecked: ()->Void = {}
-    var docked: Bool { prefs.dock && !temporary && page == .main }
+    var wantsDock: Bool { prefs.dock && page == .main }
     var prefsFile: URL { relay.home.appendingPathComponent("preferences.json") }
     var canChange: Bool {
         mode.flag("available") && !mode.flag("readOnly") && !mode.string("token").isEmpty && !changing
@@ -67,7 +65,7 @@ final class Board: ObservableObject {
         if target == .settings { draft = prefs; startup = login; reset = false; checkLogin() }
     }
     func setDisplay(_ dock:Bool) {
-        temporary = false; prefs.dock = dock; persist()
+        prefs.dock = dock; persist()
         onLayout(true)
     }
     func checkLogin() {
@@ -80,7 +78,7 @@ final class Board: ObservableObject {
     }
     func save(_ next: Preferences, _ startup:Bool, reset:Bool) {
         func apply() {
-            prefs = next; temporary = false
+            prefs = next
             if reset || !prefs.remember { prefs.frame = nil }
             persist(); page = .main; onLayout(true)
         }
@@ -171,7 +169,6 @@ final class Board: ObservableObject {
             else if next.isEmpty { self.notice = "暂时无法读取当前聊天。" }
             else if !writing { self.notice = "" }
             if self.queuedRefresh { self.queuedRefresh = false; self.inspect(h,control:"refreshHooks") }
-            self.onChecked()
         }
     }
     func action(_ name:String) { inspect(ChatTarget.current(),control:name) }

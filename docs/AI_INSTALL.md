@@ -2,7 +2,7 @@
 
 [简体中文](AI_INSTALL.zh-CN.md) · English
 
-Use this procedure when the user wants to install version **1.0.0** into their current macOS or Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
+Use this procedure when the user wants to install version **1.0.1** into their current macOS or Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
 
 ## Answering “Can I use it now?”
 
@@ -21,7 +21,7 @@ git clone https://github.com/gooderno1/codex-gemini-relay.git
 cd codex-gemini-relay
 ```
 
-Check `package.json` for the expected name and version. Review `scripts/install.mjs` before running it. Keep the checkout at its final path because it serves as the local marketplace source.
+Check that `package.json` names `codex-gemini-relay` at version `1.0.1`. Review `scripts/install.mjs` before running it. Keep the checkout at its final path because it serves as the local marketplace source.
 
 ## Inspect and apply
 
@@ -42,7 +42,7 @@ node scripts/install.mjs --check --json
 
 ### Mac board and background service
 
-- Both the main plugin and hook companion ship as `1.0.0`. Verify `version`, `hookVersion` and the three hook checks independently. Upgrading from an older companion requires the user to review the changed hooks.
+- Expect `version` to be `1.0.1` and `hookVersion` to be `1.0.0`. Updating the main plugin from 1.0.0 preserves the companion and its approvals. Check the three hook states in the target project and ask the user to review only pending entries.
 - The native board requires macOS 13 or later with Apple Command Line Tools or Xcode. The installer builds the app and a versioned file helper before replacing the managed app. The MCP service uses Node. The `configure-mac-worker` step preserves resources for open connections across upgrades.
 - Look for `mac-board` set to `ready` in the post-check. The next desktop plugin load starts the board. Use `node scripts/install-mac.mjs status` to compare the installed `version`, running `loadedVersion`, `running` and `login`. Use `start` to open an existing board, `restart` to load an upgrade or `stop` to pause automatic launch for this host session. Keep the original checkout.
 - Quotas and updates work without Accessibility permission. For chat recognition and docking, the user can enable Codex Gemini Relay in macOS Accessibility settings. Switches require a single foreground Codex window and a unique match to a local chat or draft. With multiple windows or uncertain identity, use `/agy` or `/agyoff` in the target chat.
@@ -78,6 +78,6 @@ If an older updater requires Node 24, recheck and install 0.5.2 or later. For `N
 ## Desktop steps for the user
 
 1. Open **File → New Window** in Codex Desktop and select the chat. A new window loads the slash prompts.
-2. When Codex requests review, go to **Settings → Hooks** and review the hooks under **agy 接待 Hooks** for message registration, tool order and final reply. Upgrading from earlier hooks to 1.0.0 requires a new review. Skip this step when all three are ready. Hook approval belongs to the user. The installer never edits hook trust, removes locks, enables billing, or starts a model session.
+2. When Codex requests review, go to **Settings → Hooks** and review the hooks under **agy 接待 Hooks** for message registration, tool order and final reply. A first install or a change from an older hook companion to 1.0.0 requires review. Skip this step when all three are ready. Hook approval belongs to the user. The installer never edits hook trust, removes locks, enables billing, or starts a model session.
 
 After review, send `/agy` in a disposable chat and verify reception with an ordinary follow-up. Test the [Mac board](../README.en.md#mac-menu-bar-and-quota-board) separately. [English guide](../README.en.md) · [中文说明](../README.md)

@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `1.0.0`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `1.0.1`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -16,15 +16,15 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 ## Install
 
-**Automatic reception requires three enabled and trusted agy hooks.** This release updates both the main plugin and its hook companion to 1.0.0. Review the three hooks again when upgrading from an older companion. Open **File → New Window**, then **Settings → Hooks**. Review and enable all three entries. In the target chat, ask the assistant to check all three hooks, send `/agy`, then send a plain message to verify reception.
+**The main plugin is at 1.0.1 and the hook companion stays at 1.0.0.** Updating the main plugin from 1.0.0 preserves existing hook approvals. On a first install or when upgrading an older companion, open **File → New Window**, then **Settings → Hooks**. Review and enable any pending entries. In the target chat, ask the assistant to check all three hooks, send `/agy`, then send a plain message to verify reception.
 
 ### 🤖 Install with AI
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 1.0.0 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 1.0.1 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [1.0.0 release notes](docs/RELEASE-1.0.0.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [1.0.1 release notes](docs/RELEASE-1.0.1.md).
 
 ### From macOS Terminal or Windows PowerShell
 
@@ -41,7 +41,7 @@ From the checkout, run `node scripts/install.mjs --check`, then `node scripts/in
    node scripts/install-desktop-skill.mjs
    ```
 
-2. In Codex, open **File → New Window** and select your chat. In **Settings → Hooks**, review the three agy hooks for registering the message, checking handoff and tool order, and checking the final reply. Automatic routing of ordinary messages needs all three. You can try an explicit `/agy <task>` first.
+2. In Codex, open **File → New Window** and select your chat. If all three hooks are ready, continue to step 3. Otherwise open **Settings → Hooks** and check the agy hooks for registering the message, checking handoff and tool order, and checking the final reply. Automatic routing of ordinary messages needs all three. You can try an explicit `/agy <task>` first.
 3. Type `/agy`, select `prompts:agy` if the picker appears, append your task, and send. The installation ID stays `agy@codex-agy-local`.
 
 ### Mac menu bar and quota board
@@ -49,7 +49,7 @@ From the checkout, run `node scripts/install.mjs --check`, then `node scripts/in
 The native board requires **macOS 13 or later** and Apple Command Line Tools or Xcode. On a first install without a compiler, the CLI and web quota panel are available. Run `xcode-select --install`, complete setup, then rerun `node scripts/install.mjs`. The installer builds the app and file helper for the local architecture. Confirm that `mac-board` is `ready` on the next check.
 
 1. Open a new Codex window. Loading the desktop plugin starts the board. To open it directly, run `node scripts/install-mac.mjs start` from the original checkout or double-click `~/.codex/codex-agy-mac/Codex Gemini Relay.app`. If you set `CODEX_HOME`, use it in place of `~/.codex`.
-2. Click the rings in the menu bar to view agy and Codex quotas. Right-click to check for updates or open window settings. The visible board refreshes about every two minutes. Use a standalone window, keep it on top, remember its position or dock it in a sufficiently wide Codex window with the right panel closed.
+2. Click the rings in the menu bar to show or hide the quota board. Right-click to check for updates or open window settings. The visible board refreshes about every two minutes. You can keep a standalone window on top, remember its position or dock it in Codex. Docking needs a chat window at least 1060 × 471 points with the right panel and previews closed. If you see **待吸附**, follow the hint. The board retries automatically and remembers the chosen mode when reopened.
 3. Quotas and updates work without Accessibility access. For chat detection and docking, allow Codex Gemini Relay under **System Settings → Privacy & Security → Accessibility**. Keep a single Codex window open with the target chat in front. Switches require a unique match between the foreground window and a local chat or draft. For multiple windows, conflicting titles or an uncertain match, use `/agy`, `/agy <task>` or `/agyoff` in the intended chat.
 4. The default lifecycle follows Codex. Choosing **退出组件** pauses automatic startup until the next host session. An explicit `start` opens it again. Save **登录后常驻** in window settings for menu-bar startup at the next macOS login, or use `node scripts/install-mac.mjs login-on` and `login-off`.
 5. Run `node scripts/install-mac.mjs status` to compare the installed `version` with the running `loadedVersion`. After an upgrade, use **重新启动看板** or `node scripts/install-mac.mjs restart` if the previous version is still running. For web access, run `node scripts/quota-panel.mjs`, open the local URL and press Ctrl+C to stop the server.
@@ -65,7 +65,9 @@ codex plugin marketplace remove codex-agy-local
 
 ## Update an existing installation
 
-**1.0.0 adds the Mac menu bar, chat controls and scoped file operations.** Click **更新** on the board to check the stable release and **安装** to install the displayed version. Open **File → New Window** in Codex and review the updated hooks under **Settings → Hooks**. Skip review when all three are already ready. [Release notes](docs/RELEASE-1.0.0.md)
+**1.0.1 updates only the main plugin.** Click **更新** on the board to check for a stable release and **安装** to install the displayed version. Open **File → New Window** in Codex and verify hook status in the target chat. Approved 1.0.0 hooks need no further review. [Release notes](docs/RELEASE-1.0.1.md)
+
+**1.0.0 adds the Mac menu bar, chat controls and scoped file operations.** When upgrading an older hook companion to 1.0.0, review pending entries under **Settings → Hooks**. [Release notes](docs/RELEASE-1.0.0.md)
 
 **0.9.1 lets you choose the executor in your own words.** agy interprets the current message. The relay checks which request the choice belongs to and enforces the chat’s permissions. Replies distinguish routing issues from malformed output and report any recorded activity. [Release notes](docs/RELEASE-0.9.1.md)
 

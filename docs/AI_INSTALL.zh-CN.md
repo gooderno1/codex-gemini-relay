@@ -2,7 +2,7 @@
 
 简体中文 · [English](AI_INSTALL.md)
 
-在 macOS 或 Windows 上安装 `1.0.0` 时，助手可以检查环境、注册本地插件市场、安装插件并跑测试。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
+在 macOS 或 Windows 上安装 `1.0.1` 时，助手可以检查环境、注册本地插件市场、安装插件并跑测试。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
 
 ## 回答「现在能用了吗？」
 
@@ -21,7 +21,7 @@ git clone https://github.com/gooderno1/codex-gemini-relay.git
 cd codex-gemini-relay
 ```
 
-确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `1.0.0`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
+确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `1.0.1`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
 
 ## 检查、安装和复查
 
@@ -38,7 +38,7 @@ Windows 安装器从仓库将 x64 原生程序复制到当前用户的运行目�
 
 ### macOS 看板与后台服务
 
-- 1.0.0 的主插件和 Hooks 均为 `1.0.0`。从旧版升级后，检查 `version`、`hookVersion` 和三项 Hook 的实际状态。请用户在 Codex 重新审阅待确认项目。
+- 主插件的 `version` 应为 `1.0.1`，独立 Hooks 的 `hookVersion` 应为 `1.0.0`。从 1.0.0 更新主插件会保留 Hooks 和已有审阅结果。检查目标项目的三项 Hook，仅对待确认项提示用户审阅。
 - 本机看板需要 macOS 13 及以上版本、Apple 命令行工具或 Xcode。安装器先编译看板和当前版本的文件助手，验证成功后才换入应用。后台服务沿用 Node，`configure-mac-worker` 为正在运行的连接保留相应版本的资源。
 - 安装后复查 `mac-board`。状态为 `ready` 表示本地组件已准备好。宿主下次加载插件时才会自动启动看板。可运行 `node scripts/install-mac.mjs status` 分别查看磁盘版本 `version`、进程版本 `loadedVersion`、`running` 与登录项 `login`。手动 `start` 可打开已有看板，`restart` 可加载新版本，`stop` 暂停本次宿主会话内的自动启动。保留原安装目录。
 - 只有看板识别聊天和吸附窗口需要辅助功能权限。由用户在系统设置中为 Codex Gemini Relay 授权。保留一个前台 Codex 窗口，窗口、聊天或草稿与本地记录唯一匹配时才能切换接待。无法确认或多窗口时，在原聊天用 `/agy` 或 `/agyoff`。未授权也可以查看额度和更新。
@@ -71,6 +71,6 @@ Windows 的服务和页面按内容校验后保存在用户运行目录中。保
 ## 用户完成桌面设置
 
 1. 首次安装或更新斜杠命令后，打开 **文件 → 新建窗口**，在新窗口选回聊天。
-2. 首次安装或从旧版升级到 1.0.0 时，打开 **设置 → Hooks**，逐项审阅「agy 接待 Hooks」的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。这一步由用户确认。三项均为 `ready` 时，无需提示再次审阅。
+2. 首次安装或将旧版 Hooks 升级到 1.0.0 时，打开 **设置 → Hooks**，逐项审阅「agy 接待 Hooks」的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。这一步由用户确认。三项均为 `ready` 时，无需提示再次审阅。
 
 审阅完成后，在一次性聊天发送 `/agy`，再发送普通消息验证接待。Mac 原生看板与接待链路分开验收。[看板使用与卸载](../README.md#mac-看板) · [返回中文首页](../README.md)
