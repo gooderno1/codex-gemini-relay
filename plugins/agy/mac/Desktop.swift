@@ -22,6 +22,8 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var repositioning = false
     private var saveFrame:DispatchWorkItem?
     private var motionTimer:Timer?
+    private var measured = [Board.Page:CGSize]()
+    private var independentHome:CGRect?
     private var anchor:JSON?
     private var lastMovement:TimeInterval?
     var primaryDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
@@ -47,11 +49,13 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.collectionBehavior = [.fullScreenAuxiliary,.moveToActiveSpace]
         let view = NSHostingView(rootView:Dashboard(model:board))
         view.sizingOptions = []
-        view.wantsLayer = true; view.layer?.cornerRadius = 16; view.layer?.masksToBounds = true
-        view.layer?.borderWidth = 1; view.layer?.borderColor = NSColor.separatorColor.cgColor
+        view.wantsLayer = true; view.layer?.cornerRadius = 12; view.layer?.cornerCurve = .continuous; view.layer?.masksToBounds = true
         panel.contentView = view
         panel.delegate = self
         board.onLayout = { [weak self] reset in self?.layout(reset:reset) }
+        board.onMeasure = { [weak self] page,size in
+            DispatchQueue.main.async { self?.fit(page,size) }
+        }
         board.hide = { [weak self] in self?.hide() }
         windowEvents.changed = { [weak self] in self?.tick() }
         board.checkLogin()
@@ -182,28 +186,46 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
     func tick() {
-        if (automatic || session) && !board.login && board.loginKnown && !board.installing && !ChatTarget.hostRunning() {
+        if (automatic || session) && !board.login && board.loginKnown && !board.installing && !board.saving && !ChatTarget.hostRunning() {
             if goneAt == nil { goneAt = Date() }
             if let goneAt, Date().timeIntervalSince(goneAt)>12 { NSApp.terminate(nil) }
         } else { goneAt = nil }
-        guard showing && board.page == .main else { return }
+        guard showing && (board.wantsDock || board.page == .main) else { return }
         if board.wantsDock && followMovement() { return }
         let header = ChatTarget.current(measureDock:board.wantsDock)
-        board.inspect(header)
+        if board.page == .main { board.inspect(header) }
         if board.wantsDock { position(header,reset:false,reveal:false) }
-        if panel.isVisible { board.refresh(force:false) }
+        if panel.isVisible && board.page == .main { board.refresh(force:false) }
     }
     private func layout(reset:Bool, reveal:Bool = true) {
         guard showing else { return }
-        let header = board.page == .main ? ChatTarget.current(measureDock:board.wantsDock) : nil
+        let header = board.wantsDock || board.page == .main ? ChatTarget.current(measureDock:board.wantsDock) : nil
         if board.page == .main { board.inspect(header) }
         position(header,reset:reset,reveal:reveal)
+    }
+    // SwiftUI reports the height of the padded document, not the viewport.
+    // Ignore delayed measurements from a different page or column.
+    private func fit(_ page:Board.Page, _ size:CGSize) {
+        guard showing, board.page == page, abs(panel.frame.width-size.width)<0.5,
+              size.height.isFinite, size.height>0, !board.placement.isHidden else { return }
+        if board.placement.isAttached, let anchor {
+            guard measured[page] != size else {return}
+            measured[page] = size
+            position(anchor,reset:false,reveal:false)
+        } else if page != .main {
+            let frame = panel.frame
+            let room = frame.maxY-(panel.screen?.visibleFrame.minY ?? frame.minY)
+            let h = min(max(140,ceil(size.height)), max(140,room),panel.maxSize.height)
+            if abs(frame.height-h) >= 0.5 {
+                setFrame(CGRect(x:frame.minX,y:frame.maxY-h,width:frame.width,height:h))
+            }
+        }
     }
     private func position(_ header:JSON?, reset:Bool, reveal:Bool) {
         let previous = board.placement
         let next = previous.next(requested:board.wantsDock, reveal:reveal,
                                  trusted:ChatTarget.isTrusted, header:header,
-                                 screens:NSScreen.screens.map { $0.visibleFrame })
+                                 screens:NSScreen.screens.map { $0.visibleFrame }, contentSize:measured[board.page])
         if next != previous {
             board.placement = next
             bar.button?.toolTip = next.hint.isEmpty ? panel.title : next.hint
@@ -221,8 +243,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         case .attached(let rect):
             if !previous.isAttached {
-                saveFrame?.cancel()
-                panel.minSize = NSSize(width:188,height:254)
+                saveFrame?.cancel(); independentHome = nil
+                panel.minSize = NSSize(width:188,height:140)
+                panel.hasShadow = false
                 panel.styleMask.remove(.resizable)
                 panel.level = .floating
             }
@@ -234,8 +257,10 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let restore = reset || previous.isAttached || previous.isHidden
         panel.level = board.prefs.pin ? .floating : .normal
-        panel.minSize = NSSize(width:274,height:254)
-        panel.styleMask.insert(.resizable)
+        panel.hasShadow = true
+        panel.minSize = NSSize(width:274,height:board.page == .main ? 254 : 140)
+        if board.page == .main { panel.styleMask.insert(.resizable) }
+        else { panel.styleMask.remove(.resizable) }
         if restore {
             let screen = bar.button?.window?.screen ?? NSScreen.main ?? NSScreen.screens.first
             if let screen {
@@ -248,6 +273,12 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if !NSScreen.screens.contains(where:{ $0.visibleFrame.contains(rect) }) { rect = panel.constrainFrameRect(rect,to:screen) }
                 setFrame(rect)
             }
+        }
+        if board.page == .main {
+            if !restore, let independentHome { setFrame(independentHome) }
+            independentHome = nil
+        } else if independentHome == nil || restore {
+            independentHome = panel.frame
         }
         panel.orderFrontRegardless()
     }

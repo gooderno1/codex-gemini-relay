@@ -30,12 +30,15 @@ struct DockRail: Equatable {
         return nil
     }
 
-    func position(in window:CGRect) -> CGRect? {
+    func position(in window:CGRect, contentSize:CGSize? = nil) -> CGRect? {
         let available = (window.height-bottom-12-8).rounded(.down)
         guard width >= 188, available >= 260, window.width-inset-width >= 540 else { return nil }
         let narrow = width < 260 || available < 345
-        let h = min(available,narrow ? 300 : 390)
+        // Choose the column before fitting the content. A short page should
+        // never change the width or flip a summary back to the full table.
         let w = narrow ? 188 : width
+        let natural = contentSize.flatMap { abs($0.width-w)<0.5 ? ceil($0.height) : nil }
+        let h = min(available,max(140,natural ?? (narrow ? 300 : 390)))
         return CGRect(x:window.maxX-inset-w,y:window.maxY-bottom-12-h,width:w,height:h)
     }
 }
@@ -70,7 +73,7 @@ enum Docking: Equatable {
         }
     }
 
-    func next(requested: Bool, reveal: Bool, trusted: Bool, header: JSON?, screens: [CGRect]) -> Docking {
+    func next(requested: Bool, reveal: Bool, trusted: Bool, header: JSON?, screens: [CGRect], contentSize:CGSize? = nil) -> Docking {
         guard requested else { return .independent }
         func blocked(_ reason: String) -> Docking {
             // Yield to previews and other apps after attaching. An explicit
@@ -98,7 +101,7 @@ enum Docking: Equatable {
         guard let rail = h["dockRail"] as? DockRail else {
             return blocked("未找到右侧来源、更改或输出卡片，显示后会自动吸附。")
         }
-        guard let rect = rail.position(in:CGRect(x:x,y:y,width:width,height:height)) else {
+        guard let rect = rail.position(in:CGRect(x:x,y:y,width:width,height:height),contentSize:contentSize) else {
             return blocked("右侧卡片下方空间不足，请收起部分内容或放大窗口。")
         }
         guard screens.contains(where:{ $0.contains(rect) }) else {

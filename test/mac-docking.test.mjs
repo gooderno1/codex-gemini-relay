@@ -31,6 +31,18 @@ precondition(DockRail.locate(path:[host,outer.offsetBy(dx:-360,dy:0),card.offset
 let mac = rail.position(in:CGRect(x:0,y:0,width:1440,height:903))!
 precondition(mac.minX == card.minX && mac.maxX == card.maxX)
 precondition(903-mac.maxY == card.maxY-host.minY+12 && mac.minY >= 8)
+let bounds = CGRect(x:0,y:0,width:1440,height:903)
+for (measured,expected) in [(89.0,140.0),(183.5,184.0),(352.0,352.0),(880.0,513.0)] {
+    let fitted = rail.position(in:bounds, contentSize:CGSize(width:300,height:measured))!
+    precondition(fitted.minX == mac.minX && fitted.maxY == mac.maxY && fitted.height == expected)
+    precondition(fitted.width == 300 && fitted.minY >= 8)
+}
+precondition(rail.position(in:bounds,contentSize:CGSize(width:188,height:151)) == mac)
+let narrow = CGRect(x:0,y:0,width:1440,height:670)
+let short = rail.position(in:narrow,contentSize:CGSize(width:188,height:181))!
+precondition(short.width == 188 && short.height == 181 && short.maxY == narrow.maxY-382)
+precondition(rail.position(in:CGRect(x:0,y:0,width:1440,height:649),
+                           contentSize:CGSize(width:188,height:140)) == nil)
 let target:JSON = ["x":CGFloat(30),"y":CGFloat(50),"width":CGFloat(1400),"height":CGFloat(850),
                    "dockRail":rail,"pid":99,"canDock":true,"macWindowCount":1]
 var state = Docking.independent

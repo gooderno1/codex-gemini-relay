@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `1.0.3`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `1.0.4`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -16,15 +16,15 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 ## Install
 
-**The main plugin is at 1.0.3 and the hook companion stays at 1.0.0.** If you already have the 1.0.0 hook companion, updating the main plugin preserves your approvals. On a first install or when upgrading an older companion, open **File → New Window**, then **Settings → Hooks**. Review and enable any pending entries. In the target chat, ask the assistant to check all three hooks, send `/agy`, then send a plain message to verify reception.
+**The main plugin is at 1.0.4 and the hook companion stays at 1.0.0.** If you already have the 1.0.0 hook companion, updating the main plugin preserves your approvals. On a first install or when upgrading an older companion, open **File → New Window**, then **Settings → Hooks**. Review and enable any pending entries. In the target chat, ask the assistant to check all three hooks, send `/agy`, then send a plain message to verify reception.
 
 ### 🤖 Install with AI
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 1.0.3 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 1.0.4 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [1.0.3 release notes](docs/RELEASE-1.0.3.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [1.0.4 release notes](docs/RELEASE-1.0.4.md).
 
 ### From macOS Terminal or Windows PowerShell
 
@@ -49,7 +49,7 @@ From the checkout, run `node scripts/install.mjs --check`, then `node scripts/in
 The native board requires **macOS 13 or later** and Apple Command Line Tools or Xcode. On a first install without a compiler, the CLI and web quota panel are available. Run `xcode-select --install`, complete setup, then rerun `node scripts/install.mjs`. The installer builds the app and file helper for the local architecture. Confirm that `mac-board` is `ready` on the next check.
 
 1. Open a new Codex window. Loading the desktop plugin starts the board. To open it directly, run `node scripts/install-mac.mjs start` from the original checkout or double-click `~/.codex/codex-agy-mac/Codex Gemini Relay.app`. If you set `CODEX_HOME`, use it in place of `~/.codex`.
-2. Click the rings in the menu bar to show or hide the quota board. Right-click to check for updates or open window settings. The visible board refreshes about every two minutes. You can keep a standalone window on top, remember its position or dock it in Codex. Choose **吸附在 Codex 内** to align the board with the Sources, Changes or Outputs card on the right of the chat. The board leaves a 12-point gap below the card and uses a compact layout when space is narrow. If it cannot find enough clear space, it moves out of the way. Right-click the menu bar icon to see why. The board retries automatically when you enlarge the window or close an obstructing preview. It remembers your choice when reopened.
+2. Click the rings in the menu bar to show or hide the quota board. Right-click to check for updates or open window settings. The board refreshes about every two minutes while visible. See **使用帮助** for refresh details. You can keep a standalone window on top, remember its position or dock it in Codex. Choose **吸附在 Codex 内** to align the board with the Sources, Changes or Outputs card on the right of the chat. The board leaves a 12-point gap below the card and uses a compact layout when space is narrow. If it cannot find enough clear space, it moves out of the way. Right-click the menu bar icon to see why. The board retries automatically when you enlarge the window or close an obstructing preview. It remembers your choice when reopened.
 3. Quotas and updates work without Accessibility access. For chat detection and docking, allow Codex Gemini Relay under **System Settings → Privacy & Security → Accessibility**. Keep a single Codex window open with the target chat in front. Switches require a unique match between the foreground window and a local chat or draft. For multiple windows, conflicting titles or an uncertain match, use `/agy`, `/agy <task>` or `/agyoff` in the intended chat.
 4. The default lifecycle follows Codex. Choosing **退出组件** pauses automatic startup until the next host session. An explicit `start` opens it again. Save **登录后常驻** in window settings for menu-bar startup at the next macOS login, or use `node scripts/install-mac.mjs login-on` and `login-off`.
 5. Run `node scripts/install-mac.mjs status` to compare the installed `version` with the running `loadedVersion`. After an upgrade, use **重新启动看板** or `node scripts/install-mac.mjs restart` if the previous version is still running. For web access, run `node scripts/quota-panel.mjs`, open the local URL and press Ctrl+C to stop the server.
@@ -64,6 +64,8 @@ codex plugin marketplace remove codex-agy-local
 ```
 
 ## Update an existing installation
+
+**1.0.4 keeps the Mac board docked as you switch pages.** Settings, updates and help stay on the right side of the chat. The home page adjusts its height to fit the content and uses fewer accent colors. Refresh timing now appears in **使用帮助**. After updating, click **重新启动看板** to load the patch. [Release notes](docs/RELEASE-1.0.4.md)
 
 **1.0.3 changes where the Mac board docks.** It follows the built-in card on the right side of the chat and uses the space below it. The board switches to a compact layout in narrow spaces and steps aside when it cannot fit. After updating, click **重新启动看板** to load the patch. [Release notes](docs/RELEASE-1.0.3.md)
 

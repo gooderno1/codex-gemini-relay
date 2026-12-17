@@ -42,7 +42,8 @@ final class Board: ObservableObject {
     var onLayout: (Bool)->Void = { _ in }
     var hide: ()->Void = {}
     var onLoaded: ()->Void = {}
-    var wantsDock: Bool { prefs.dock && page == .main }
+    var onMeasure: (Page,CGSize)->Void = { _,_ in }
+    var wantsDock: Bool { prefs.dock }
     var prefsFile: URL { relay.home.appendingPathComponent("preferences.json") }
     var canChange: Bool {
         mode.flag("available") && !mode.flag("readOnly") && !mode.string("token").isEmpty && !changing
