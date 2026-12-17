@@ -44,6 +44,10 @@ export function watchRoutes(changed) {
 function matchesHeader(header, row) {
   if (!header.title || row.title !== header.title) return false;
   if (!header.project) return header.titleButton === true;
+  if (header.macOS) {
+    const names = row.projectNames ?? [path.posix.basename(row.cwd)];
+    return names.some(name => name.normalize("NFC") === header.project.normalize("NFC"));
+  }
   const names = row.projectNames ?? [path.win32.basename(row.cwd)];
   return names.some(name => name.toLowerCase() === header.project.toLowerCase());
 }
@@ -104,6 +108,7 @@ export function selectChat(header, rows, ids) {
     if (!/^\/local\/[\da-f-]{36}$/i.test(url.pathname) || (url.searchParams.get("hostId") ?? "local") !== "local") return null;
     return matches.find(row => row.id === url.pathname.slice(7)) ?? null;
   }
+  if (header.macOS && matches.length !== 1) return null;
   const routed = matches.filter(row => ids.includes(row.id));
   if (routed.length !== 1) return null;
   const row = routed[0];
@@ -125,6 +130,21 @@ function hookFields(hooks) {
     [problems.map(c => c.name + "：" + reasons[c.status]).join("；"),hooks.hint].filter(Boolean).join("。") || null};
 }
 
+// Electron window IDs in the route log cannot be equated with native AX
+// handles. A single standard window and one live route are required together.
+function macRoute(header, readRoutes) {
+  if (!header.hwnd || header.macWindowCount !== 1 || header.documentRoute ||
+      !Number.isSafeInteger(header.pid) || header.pid <= 0 ||
+      !Number.isSafeInteger(header.started) || header.started <= 0) return null;
+  try {
+    const entries = readRoutes.entries(header);
+    if (entries.length !== 1) return null;
+    const [row] = entries;
+    if (!row.window || !Number.isSafeInteger(row.time) || row.time < header.started) return null;
+    return (header.newChat ? row.pending && row.client : row.id) ? row : null;
+  } catch { return null; }
+}
+
 export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, prior = null, confirm,
   home = process.env.CODEX_HOME || path.join(homedir(),".codex")} = {}) {
   const indexFile = path.join(home,"session_index.jsonl");
@@ -134,6 +154,18 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, 
   async function inspect(header, clickedToken, control = "reception", channel) {
     const unknown = (label = "正在识别当前聊天") => { current = null; return { available:false, token:"", label }; };
     const refresh = Boolean(clickedToken) || control === "refreshHooks";
+    const route = header?.macOS && macRoute(header,readRoutes);
+    if (header?.macOS && (!route || (clickedToken && !confirm))) {
+      return unknown("请在单个 Codex 窗口打开目标聊天，或用 /agy");
+    }
+    // A new route record invalidates the old click even after A → B → A.
+    const revision = route ? {routeTime:route.time,routeWindow:route.window} : {};
+    function routeUnchanged() {
+      if (!route) return true;
+      const latest = macRoute(header,readRoutes);
+      return latest?.window === route.window && latest.time === route.time &&
+        latest.id === route.id && latest.client === route.client;
+    }
     function withHooks(root, mode) {
       const finish = async () => {
         try { return {...mode, ...hookFields(await checkHooks(root, undefined, refresh))}; }
@@ -165,23 +197,24 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, 
         const show=mode=>root ? withHooks(root,mode) : mode;
         let selected;
         try { selected=selectedDraft(header,readRoutes); } catch { return show(draft); }
-        if (!selected) return show(draft);
+        if (!selected || !routeUnchanged()) return show(draft);
         draftDb=readModeRegistry();
         let mode=draftMode(draftDb,root,header,selected);
         const identity={hwnd:header.hwnd,epoch:header.epoch,pid:header.pid,started:header.started,
-          id:selected.client,window:selected.window,root};
+          id:selected.client,window:selected.window,root,...revision};
         const same=prior && Object.entries({...identity,...mode}).every(([k,v])=>prior[k]===v);
         const stale=!!clickedToken && (!same || clickedToken!==prior.token);
         if (clickedToken && !stale && ["reception","fullExecution"].includes(control)) {
           if ((confirm && !await confirm()) || channel?.cancelled()) return show({...draft,stale:true});
           const fresh=selectedDraft(header,readRoutes);
-          if (fresh?.client!==selected.client || fresh.window!==selected.window) return show({...draft,stale:true});
+          if (fresh?.client!==selected.client || fresh.window!==selected.window || !routeUnchanged()) return show({...draft,stale:true});
           draftDb?.close();
           draftDb=registry(true);
           mode=toggleDraft(draftDb,root,header,selected,mode,control);
         }
         current=same && !clickedToken ? prior : {...identity,...mode,token:randomUUID()};
-        return show({newChat:true,available:true,token:current.token,stale,active:mode.active,fullExecution:mode.fullExecution});
+        return show({newChat:true,available:true,token:current.token,stale,active:mode.active,fullExecution:mode.fullExecution,
+          ...(route ? {canDock:header.canDock === true} : {})});
       } catch { return {...draft,projectUnverified:true}; }
       finally { draftDb?.close(); }
     }
@@ -224,6 +257,8 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, 
         try { ids = readRoutes(header); } catch { /* The foreground header still allows read-only display. */ }
       }
       const confirmed = selectChat(header,matches,ids);
+      if (route && (!routeUnchanged() || confirmed?.id !== route.id))
+        return unknown("当前聊天无法唯一确认，请用 /agy");
       if (!confirmed && header.documentRoute) return unknown();
       if (!confirmed && matches.length > 1) {
         const unbound = unknown("同名聊天，开关暂不可用");
@@ -244,12 +279,14 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, 
         return unknown("聊天已切换，请重新操作");
       if (confirmed && clickedToken && !direct) {
         // The desktop route may have changed while resolving the project path.
-        if (selectChat(header,matches,readRoutes(header))?.id !== confirmed.id) return unknown("聊天已切换，请重新操作");
+        if (selectChat(header,matches,readRoutes(header))?.id !== confirmed.id || !routeUnchanged())
+          return unknown("聊天已切换，请重新操作");
       }
       db = confirmed && clickedToken ? registry(true) : readModeRegistry();
       let mode = frontdeskMode(db, root, row.id);
       const same = current && current.hwnd === header.hwnd && current.id === row.id && current.epoch === header.epoch &&
         current.pid === header.pid && current.started === header.started &&
+        current.routeTime === revision.routeTime && current.routeWindow === revision.routeWindow &&
         current.root === root && current.turn === mode.turn && current.active === mode.active && current.fullExecution === mode.fullExecution;
       const stale = !!clickedToken && !(confirmed && same && clickedToken === current.token);
       if (clickedToken && !stale) {
@@ -260,8 +297,9 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, 
       }
       if (!confirmed) current = null;
       else if (!same || clickedToken)
-        current = { hwnd:header.hwnd, epoch:header.epoch, pid:header.pid, started:header.started, id:row.id, root, ...mode, token:randomUUID() };
-      return withHooks(root,{ available:true, ...(stale ? {stale:true} : {}), readOnly:!confirmed, token:current?.token ?? "", active:mode.active, fullExecution:mode.fullExecution });
+        current = { hwnd:header.hwnd, epoch:header.epoch, pid:header.pid, started:header.started, id:row.id, root, ...revision, ...mode, token:randomUUID() };
+      return withHooks(root,{ available:true, ...(stale ? {stale:true} : {}),
+        ...(route ? {canDock:header.canDock === true} : {}), readOnly:!confirmed, token:current?.token ?? "", active:mode.active, fullExecution:mode.fullExecution });
     } catch { return unknown(failureLabel); } finally { db?.close(); }
   }
   inspect.close = () => {catalog?.close();catalog=undefined;current=null;};

@@ -1,4 +1,4 @@
-// Windows live probe. Only the disposable chat uses the checkout and isolated state.
+// Windows and macOS live probe. Only the disposable chat uses the checkout and isolated state.
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -10,7 +10,7 @@ import { registry, changeFrontdesk, frontdeskMode } from "../plugins/agy/lib/reg
 import { finalReceipt, flow, inputBinding } from "../plugins/agy/lib/workflow.mjs";
 import { version } from "../plugins/agy/lib/version.mjs";
 
-assert.equal(process.platform, "win32", "This test exercises the Windows scoped file interface.");
+assert.ok(["darwin","win32"].includes(process.platform), "This test exercises the native scoped text interface.");
 await subscriptionOnly();
 const base = path.resolve(import.meta.dirname, "../local_dev_work");
 await mkdir(base, {recursive:true});

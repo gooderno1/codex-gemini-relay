@@ -32,8 +32,9 @@ function fixture(overrides = {}) {
       else if (command.startsWith("plugin add agy-hooks@")) hooksInstalled = true;
       else if (command.startsWith("plugin add agy@")) installed = true;
       else if (command === "scripts/install-desktop-skill.mjs") copied = true;
+      else if (command === "scripts/install-mac-worker.mjs") assert.ok(installed);
       else if (command === "--test test/*.test.mjs") assert.equal(binary, process.execPath);
-      else if (!command.endsWith("card-startup.ps1")) assert.fail("unexpected write");
+      else if (!command.endsWith("card-startup.ps1") && !command.startsWith("scripts/install-mac.mjs ")) assert.fail("unexpected write");
     },
     ...overrides
   };
@@ -165,13 +166,36 @@ test("failed marketplace registration stops subsequent actions", async () => {
   assert.deepEqual(writes, []);
 });
 
-test("Mac install plans verification and rejects Windows login startup before any writes", async () => {
-  const {host, writes} = fixture({platform:"darwin"});
+test("Mac install stages the native board before replacing the plugin and only opts into login on request", async () => {
+  const {host, writes} = fixture({platform:"darwin", macBoardStatus:async () => "needed"});
   const preview = await install(["--dry-run"], host);
   assert.ok(preview.ok && preview.steps.some(s => s.id === "verify-tests" && s.status === "planned"));
-  const unsupported = await install(["--with-startup"], host);
-  assert.ok(!unsupported.ok && unsupported.steps.some(s => s.code === "WINDOWS_CARD_ONLY"));
+  assert.ok(preview.steps.some(s => s.id === "configure-mac-board" && s.status === "planned"));
+  assert.ok(!preview.steps.some(s => s.id === "configure-startup"));
   assert.deepEqual(writes, []);
+  assert.equal((await install(["--with-startup","--skip-verify"],host)).ok,true);
+  assert.equal(writes[0],"scripts/install-mac.mjs install");
+  assert.ok(writes.includes("scripts/install-mac-worker.mjs"));
+  assert.equal(writes.at(-1),"scripts/install-mac.mjs login-on");
+});
+
+test("Mac without a compiler retains its CLI and does not register a broken login item", async () => {
+  const {host,writes} = fixture({platform:"darwin",macBoardStatus:async () => "no-compiler"});
+  const requested = await install(["--with-startup"],host);
+  assert.ok(!requested.ok && requested.steps.some(s => s.code === "MAC_BOARD_UNAVAILABLE"));
+  assert.deepEqual(writes,[]);
+  const normal = await install([],host);
+  assert.ok(normal.ok && normal.steps.some(s => s.id === "mac-board" && s.status === "warning"));
+  assert.ok(writes.every(s => !s.includes("install-mac.mjs") && !s.includes("powershell")));
+});
+
+test("Mac upgrade without a compiler or with a custom board stops before replacing the plugin", async () => {
+  for (const macBoardStatus of [async () => "upgrade-needs-compiler", async () => { throw Error("conflict"); }]) {
+    const {host,writes} = fixture({platform:"darwin",macBoardStatus});
+    const result = await install([],host);
+    assert.ok(!result.ok && result.steps.some(s => s.id === "mac-board" && s.status === "blocked"));
+    assert.deepEqual(writes,[]);
+  }
 });
 
 test("CLI returns JSON without creating user files; checks real billing settings in an isolated profile", { skip: !["win32", "darwin"].includes(process.platform) }, async () => {

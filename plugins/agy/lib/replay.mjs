@@ -93,6 +93,11 @@ export async function askWithHistory(agy, prompt, snapshot, stillActive, options
     if (refs.some(ref => !images.has(ref) && !catalog.has(ref) && !chunks.has(ref)))
       throw new Error("agy 请求了当前聊天以外的资料。");
     const needed = refs.filter(ref => images.has(ref) && !handled.has(ref) && !delivered.has(ref));
+    if (needed.length) {
+      options.signal?.throwIfAborted();
+      await options.authorizeOriginal?.();
+      options.signal?.throwIfAborted();
+    }
     const summary = options.onBatch && plan.sum(needed) > remaining ? await findings(needed) : null;
     blocks = refs.flatMap(ref => {
       if (handled.has(ref)) return {type:"text",text:ref+" 已处理，不重复发送。"};

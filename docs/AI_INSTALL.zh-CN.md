@@ -2,7 +2,7 @@
 
 简体中文 · [English](AI_INSTALL.md)
 
-在 macOS 或 Windows 上安装 `0.9.1` 时，助手可以检查环境、注册本地插件市场、安装插件并跑测试。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
+在 macOS 或 Windows 上安装 `1.0.0` 时，助手可以检查环境、注册本地插件市场、安装插件并跑测试。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
 
 ## 回答「现在能用了吗？」
 
@@ -21,7 +21,7 @@ git clone https://github.com/gooderno1/codex-gemini-relay.git
 cd codex-gemini-relay
 ```
 
-确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `0.9.1`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
+确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `1.0.0`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
 
 ## 检查、安装和复查
 
@@ -34,11 +34,20 @@ cd codex-gemini-relay
 | `node scripts/install.mjs --json` | 注册市场、安装插件与桌面入口，默认用当前 Node 运行全部测试。重复执行会识别已有组件。 |
 | `node scripts/install.mjs --check --json` | 确认 `marketplace`、`plugin`、`hook-plugin`、`desktop` 都为 `ready`。Hooks 信任状态需另行检查。 |
 
-Windows 安装器从仓库将 x64 原生程序复制到当前用户的运行目录，为本版本插件生成本机绝对路径。复查 `native-entry` 为 `ready`。如果 `configure-native` 失败，保留自定义清单和宿主锁，核对本地缓存及运行目录。不要把本机生成的路径提交到源码仓库。macOS 沿用通用 Node 入口。
+Windows 安装器从仓库将 x64 原生程序复制到当前用户的运行目录，为本版本插件生成本机绝对路径。复查 `native-entry` 为 `ready`。如果 `configure-native` 失败，保留自定义清单和宿主锁，核对本地缓存及运行目录。不要把本机生成的路径提交到源码仓库。
+
+### macOS 看板与后台服务
+
+- 1.0.0 的主插件和 Hooks 均为 `1.0.0`。从旧版升级后，检查 `version`、`hookVersion` 和三项 Hook 的实际状态。请用户在 Codex 重新审阅待确认项目。
+- 本机看板需要 macOS 13 及以上版本、Apple 命令行工具或 Xcode。安装器先编译看板和当前版本的文件助手，验证成功后才换入应用。后台服务沿用 Node，`configure-mac-worker` 为正在运行的连接保留相应版本的资源。
+- 安装后复查 `mac-board`。状态为 `ready` 表示本地组件已准备好。宿主下次加载插件时才会自动启动看板。可运行 `node scripts/install-mac.mjs status` 分别查看磁盘版本 `version`、进程版本 `loadedVersion`、`running` 与登录项 `login`。手动 `start` 可打开已有看板，`restart` 可加载新版本，`stop` 暂停本次宿主会话内的自动启动。保留原安装目录。
+- 只有看板识别聊天和吸附窗口需要辅助功能权限。由用户在系统设置中为 Codex Gemini Relay 授权。保留一个前台 Codex 窗口，窗口、聊天或草稿与本地记录唯一匹配时才能切换接待。无法确认或多窗口时，在原聊天用 `/agy` 或 `/agyoff`。未授权也可以查看额度和更新。
+
+### 其他安装选项
 
 Windows 的服务和页面按内容校验后保存在用户运行目录中。保留正在使用的旧副本。若出现 `SCAN_UNAVAILABLE`，安装器未能核验旧连接。遇到 `Transport closed` 时，请等其他任务结束再重启 Codex，并在原聊天复查状态。不要自动重发任务。
 
-只有用户要求登录 Windows 时启动额度卡，才加 `--with-startup`。若用户选择 `--skip-verify`，交付时说明跳过了测试。
+只有用户要求登录 Windows 或 macOS 时启动额度卡，才加 `--with-startup`。若用户选择 `--skip-verify`，交付时说明跳过了测试。
 
 ## 更新已有安装
 
@@ -50,6 +59,9 @@ Windows 的服务和页面按内容校验后保存在用户运行目录中。保
 
 ## 遇到冲突
 
+- **Mac 看板不可用**（`MAC_BOARD_UNAVAILABLE`）。首次安装可能仅警告，须明确报告尚无原生看板。若现有看板需要重新编译或请求了登录启动，安装器会停止。检查系统版本，需要时由用户完成 `xcode-select --install`，再运行安装器。临时可用 `node scripts/quota-panel.mjs` 打开网页额度面板。
+- **Mac 构建失败或文件冲突**（`MAC_BUILD_FAILED`、`MAC_BOARD_CONFLICT`）。编译失败可在原目录运行 `node scripts/install-mac.mjs install` 定位原因。若同名应用、启动配置或登录项已有自定义内容，保留文件并报告冲突。
+
 - **Node 与 SQLite**（`NODE_SQLITE_REQUIRED`）。如果旧版更新器提示需要 Node 24，先重新检查并安装 0.5.2 或更高版本。支持带内置 SQLite 的 Node 22.x（从 22.13 起）或 23.4 及以上。运行 `node -p "process.version + ' ' + process.execPath"` 核对终端的 Node，额度卡可能仍使用启动时的旧版本。必要时安装 Node.js 24 LTS，打开新终端在原目录运行 `node scripts/update.mjs`。Windows 也可双击 `Update.cmd`。保留原目录与插件登记。
 
 - **旧市场路径**（`MARKETPLACE_CONFLICT`）。运行 `codex plugin marketplace list --json` 核对 `codex-agy-local` 指向哪个目录。用户明确选择迁移后，运行 `codex plugin marketplace remove codex-agy-local` 移除旧的市场登记，在新仓库重新预演并安装。保留原目录和聊天数据。
@@ -59,6 +71,6 @@ Windows 的服务和页面按内容校验后保存在用户运行目录中。保
 ## 用户完成桌面设置
 
 1. 首次安装或更新斜杠命令后，打开 **文件 → 新建窗口**，在新窗口选回聊天。
-2. 从 0.7.2 或更早版本首次迁移时，打开 **设置 → Hooks**，逐项审阅「agy 接待 Hooks」的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。这一步由用户确认。三项均为 `ready` 时，无需提示再次审阅。
+2. 首次安装或从旧版升级到 1.0.0 时，打开 **设置 → Hooks**，逐项审阅「agy 接待 Hooks」的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。这一步由用户确认。三项均为 `ready` 时，无需提示再次审阅。
 
-审阅完成后，在一次性聊天发送 `/agy`，再发送普通消息验证接待。在 Mac 上可通过 `npm run quota:panel` 查看额度。[返回中文首页](../README.md)
+审阅完成后，在一次性聊天发送 `/agy`，再发送普通消息验证接待。Mac 原生看板与接待链路分开验收。[看板使用与卸载](../README.md#mac-看板) · [返回中文首页](../README.md)

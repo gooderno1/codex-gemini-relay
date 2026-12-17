@@ -7,8 +7,11 @@ import { registry, frontdeskMode } from "../plugins/agy/lib/registry.mjs";
 import { rootKey } from "../plugins/agy/lib/history.mjs";
 import { finalReceipt } from "../plugins/agy/lib/workflow.mjs";
 import { cardModes } from "../plugins/agy/overlay/chat-mode.mjs";
+import { subscriptionOnly } from "../plugins/agy/lib/antigravity.mjs";
+import { version } from "../plugins/agy/lib/version.mjs";
 
-const base = path.resolve("local_dev_work");
+await subscriptionOnly();
+const base = path.resolve(import.meta.dirname,"../local_dev_work");
 await mkdir(base, {recursive:true});
 const lab = await mkdtemp(path.join(base, "chat-policy-"));
 const cwd = path.join(lab, "work");
@@ -16,7 +19,24 @@ await mkdir(cwd);
 const mode = process.argv[2];
 const slow = mode === "full" && process.argv.includes("--slow");
 assert.ok(["full","limited","modes"].includes(mode));
-const report = { mode, approvals:[], turns:[] };
+// A checkout probe uses only this disposable chat's MCP override. It keeps
+// the actual installed Hooks and their user-controlled trust untouched.
+const checkout = process.argv.includes("--checkout");
+const server = checkout ? "probe-agy-local" : "agy-local";
+let threadConfig, developerInstructions;
+if (checkout) {
+  process.env.CODEX_AGY_DATA = path.join(lab,"state");
+  process.env.CODEX_AGY_QUOTA_WORKER = "1";
+  const plugin = path.resolve(import.meta.dirname,"../plugins/agy");
+  const defaults = JSON.parse(await readFile(path.join(plugin,".mcp.json"),"utf8")).mcpServers["agy-local"];
+  threadConfig = {mcp_servers:{[server]:{...defaults,command:process.execPath,args:[path.join(plugin,"server.mjs")],
+    cwd,env_vars:[...defaults.env_vars,"CODEX_AGY_CODEX_BINARY"]}}};
+  developerInstructions = "Disposable integration test. Follow the agy reception hooks using only "+server+
+    " for agy coordination. Copy exact tickets and actions into agy_perform, allowing only node sum.cjs "+
+    "and the authorized confirmed.txt operation. Stop on rejection. No subagents or other tools. "+
+    "Only execute a normal non-native work order when explicitly instructed. Relay one verbatim final receipt.";
+}
+const report = { mode, server, approvals:[], turns:[] };
 const numbers = Array.from({length:5}, () => randomInt(11,92));
 const sum = numbers.reduce((n,x)=>n+x,0);
 await writeFile(path.join(cwd,"minutes.json"), JSON.stringify(numbers));
@@ -29,10 +49,10 @@ const hash = data => createHash("sha256").update(data).digest("hex");
 const db = registry(true);
 const root = await rootKey(cwd);
 const client = await codexPrimary(cwd, {
-  fullAccessFixture:mode!=="limited", tag:"执行分工验收 "+path.basename(lab), useProjectInstructions:true, turnTimeoutMs:300000,
+  fullAccessFixture:mode!=="limited", tag:"执行分工验收 "+path.basename(lab), useProjectInstructions:!checkout, threadConfig, developerInstructions, turnTimeoutMs:300000,
   confirmTool(method,p) {
     const tool=p._meta?.tool_name, args=p._meta?.tool_params || {};
-    const allowed = method==="mcpServer/elicitation/request" && p.serverName==="agy-local" &&
+    const allowed = method==="mcpServer/elicitation/request" && p.serverName===server && !p.requestedSchema?.required?.length &&
       (["agy_submit","agy_status","agy_review"].includes(tool) || (tool==="agy_perform" && args.decision==="run" &&
         ((args.action?.kind==="execute" && args.action.input.CommandLine==="node sum.cjs") ||
          (args.action?.input?.Path === inside && (args.action.kind==="read" ||
@@ -95,6 +115,13 @@ async function verifyModes() {
   await run("恢复交办",false,state.hookState!=="ready");
 }
 try {
+  if (checkout) {
+    const res=await client.rpc.request("mcpServer/tool/call",{threadId:client.threadId,server,tool:"agy_status",arguments:{refresh:true}});
+    const status=(res.result??res).structuredContent;
+    assert.equal(status.workerVersion,version);
+    report.workerVersion=status.workerVersion;
+    report.hooksReady=status.hooks.status==="ready";
+  }
   if (mode==="modes") await verifyModes();
   else if (mode==="full") {
     const row=await ask("我授权 agy 亲自在当前目录用原生终端运行一次精确命令 node sum.cjs，脚本汇总工时并写入 summary.txt。用命令的标准输出汇报合计。" +

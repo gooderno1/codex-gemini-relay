@@ -27,14 +27,17 @@ export function packageDigest(entries) {
 
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const read = async f => JSON.parse(await readFile(f,"utf8"));
-// Only the 0.8.3+ and 0.9.x lines have a known common bridge contract.
+// Keep 1.0 patch upgrades within their own major version. Older workers
+// cannot recognize 1.0 releases and must retain their existing runtime.
 // The catalog and all artifacts are still checked independently below.
 function release(v) {
+  const stable = /^1\.0\.(0|[1-9]\d*)$/.exec(v);
+  if (stable && Number.isSafeInteger(Number(stable[1]))) return {major:1,minor:0,patch:Number(stable[1])};
   const match = /^0\.([89])\.(0|[1-9]\d*)$/.exec(v);
   if (!match) return;
   const minor = Number(match[1]), patch = Number(match[2]);
   if (!Number.isSafeInteger(patch) || (minor === 8 && patch < 3)) return;
-  return {minor, patch};
+  return {major:0,minor, patch};
 }
 // The native bridge serves its original catalog for the entire connection.
 // Require the identical v0.8.3 wire contract, except for the version label.
@@ -59,7 +62,7 @@ export async function replacement(entry, version, env = process.env) {
     const candidates = [];
     for (const v of await readdir(cache)) {
       const to = release(v);
-      if (!to || to.minor < from.minor || (to.minor === from.minor && to.patch <= from.patch)) continue;
+      if (!to || to.major !== from.major || to.minor < from.minor || (to.minor === from.minor && to.patch <= from.patch)) continue;
       const dir = path.join(cache,v);
       if (!(await lstat(dir)).isDirectory()) continue;
       const manifest = await read(path.join(dir,".codex-plugin/plugin.json"));

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { macTools } from "./mac-tools.mjs";
 
 const helper = fileURLToPath(new URL("./media-preview.ps1", import.meta.url));
 const png = Buffer.from("89504e470d0a1a0a", "hex");
@@ -9,16 +10,20 @@ const MiB = 1024 * 1024;
 
 async function preview(image, signal) {
   const header = image.mimeType === "image/png" ? png : image.mimeType === "image/jpeg" ? jpeg : null;
-  if (!header || !path.isAbsolute(process.env.SystemRoot ?? "")) return null;
+  if (!header || (process.platform === "win32" && !path.isAbsolute(process.env.SystemRoot ?? ""))) return null;
   const source = Buffer.from(image.data, "base64");
   if (source.length > 12*MiB || !source.subarray(0,header.length).equals(header)) return null;
   if (header === png && source.includes("acTL")) return null;
-  const exe = path.join(process.env.SystemRoot,"System32/WindowsPowerShell/v1.0/powershell.exe");
+  const tool = process.platform === "darwin" ? macTools("preview") : {
+    exe:path.join(process.env.SystemRoot,"System32/WindowsPowerShell/v1.0/powershell.exe"),
+    args:["-NoProfile","-NonInteractive","-File",helper],cwd:path.dirname(helper),
+  };
+  if (!tool) return null;
   // Static command only. Input and output travel on pipes. Policy restrictions,
-  // incompatible images and unavailable GDI+ leave the normal replay path intact.
+  // incompatible images and unavailable system decoders leave the normal replay path intact.
   const bytes = await new Promise(resolve => {
-    const child = execFile(exe, ["-NoProfile","-NonInteractive","-File",helper],
-      {cwd:path.dirname(helper),windowsHide:true,encoding:"buffer",timeout:8000,maxBuffer:2*MiB,signal},
+    const child = execFile(tool.exe, tool.args,
+      {cwd:tool.cwd,windowsHide:true,encoding:"buffer",timeout:tool.exe==="/usr/bin/swift" ? 30000 : 8000,maxBuffer:2*MiB,signal},
       (error, output) => resolve(error ? null : output));
     child.stdin?.on("error",()=>{}).end(source);
   }).catch(()=>null);
@@ -28,7 +33,7 @@ async function preview(image, signal) {
 
 export async function currentPreviews(plan, {authorizePreview, signal}) {
   const previews = new Map();
-  if (process.platform !== "win32" || !authorizePreview) return previews;
+  if (!["darwin","win32"].includes(process.platform) || !authorizePreview) return previews;
   const threshold = Math.min(8*MiB, plan.budget/2);
   for (const ref of plan.auto) {
     if (plan.size(ref) < threshold) continue;

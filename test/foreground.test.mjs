@@ -1,12 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync, writeFileSync, rmSync} from "node:fs";
+import {appendFileSync, mkdirSync, mkdtempSync, writeFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {DatabaseSync} from "node:sqlite";
 import {setTimeout as delay} from "node:timers/promises";
 import {recognitionQueue} from "../plugins/agy/overlay/recognition.mjs";
-import {cardModes} from "../plugins/agy/overlay/chat-mode.mjs";
+import {cardModes, routeReader} from "../plugins/agy/overlay/chat-mode.mjs";
+import {rootKey} from "../plugins/agy/lib/history.mjs";
+import {registry, frontdeskMode} from "../plugins/agy/lib/registry.mjs";
 import {hookStatus} from "../plugins/agy/lib/routing.mjs";
 
 const ids=["10000000-0000-4000-8000-000000000001","10000000-0000-4000-8000-000000000002"];
@@ -147,4 +149,98 @@ test("hook cache coalesces pending work by project, manual refresh wins even if 
   assert.equal((await hookStatus("root-A",slow)).status,"ready");
   assert.equal((await hookStatus("root-B",slow)).status,"ready");
   assert.equal(calls,1);
+});
+
+test("Mac foreground identity rejects duplicate windows, title-only matches and stale A-B-A callbacks", async t => {
+  const {home} = catalog(t);
+  const catalogDb = new DatabaseSync(path.join(home,"state_5.sqlite"));
+  catalogDb.prepare("UPDATE threads SET title='不同' WHERE id=?").run(ids[1]);
+  t.after(()=>catalogDb.close());
+  const mac = {macOS:true,macWindowCount:1,pid:12,started:100,hwnd:"main",epoch:3,
+    title:"同名",titleButton:true,canDock:true};
+  const local = {window:"1",time:500,id:ids[0]};
+  let entries = [local], duringConfirm = () => true;
+  const readRoutes = () => entries.map(row=>row.id).filter(Boolean);
+  readRoutes.entries = () => entries;
+  const inspect = cardModes({home,readRoutes,checkHooks:async()=>({status:"ready"}),
+    confirm:async()=>duringConfirm()});
+  t.after(()=>inspect.close());
+  const first = await inspect(mac);
+  assert.ok(first.available && first.canDock && first.token);
+  const invalid = [{macWindowCount:2},{started:700},{pid:0},{documentRoute:"/local/"+ids[0]}];
+  for (const change of invalid) assert.ok(!(await inspect({...mac,...change})).available);
+  for (const routes of [[],[{...local,id:null}],[local,{...local,window:"2",id:ids[1]}]]) {
+    entries = routes;
+    assert.ok(!(await inspect(mac)).token);
+  }
+  entries = [local];
+  const old = await inspect(mac);
+  entries = [{...local,time:501}];
+  const stale = await inspect(mac,old.token,"reception");
+  assert.ok(stale.stale && !stale.active);
+  duringConfirm = () => { entries = [{...local,time:502}]; return true; };
+  assert.ok(!(await inspect(mac,stale.token,"fullExecution")).available);
+  duringConfirm = () => true;
+  const fresh = await inspect({...mac,canDock:false});
+  assert.ok(!fresh.active && !fresh.canDock);
+  const enabled = await inspect(mac,fresh.token,"reception");
+  assert.ok(enabled.active && !enabled.fullExecution);
+  catalogDb.prepare("UPDATE threads SET title='同名' WHERE id=?").run(ids[1]);
+  assert.ok(!(await inspect(mac,enabled.token,"fullExecution")).available);
+});
+
+
+test("Mac rapid switching across two same-title projects rejects 100 cross-project clicks and 100 replays", async t => {
+  const {home} = catalog(t);
+  const catalogDb = new DatabaseSync(path.join(home,"state_5.sqlite"));
+  const paths = ["甲","乙"].map(name=>path.join(home,name));
+  for (const [i,dir] of paths.entries()) {
+    mkdirSync(dir);
+    catalogDb.prepare("UPDATE threads SET cwd=? WHERE id=?").run(dir,ids[i]);
+  }
+  catalogDb.close();
+  const roots = await Promise.all(paths.map(dir=>rootKey(dir)));
+  const db = registry(true);
+  t.after(()=>db.close());
+  const started = Date.now()-10000;
+  const dir = path.join(home,...new Date(started).toISOString().slice(0,10).split("-"));
+  mkdirSync(dir,{recursive:true});
+  const mac = {macOS:true,macWindowCount:1,hwnd:"main",pid:317,started,title:"同名",titleButton:true};
+  function select(i,epoch) {
+    const stamp = new Date(started+epoch).toISOString();
+    appendFileSync(path.join(dir,"desktop-317-t0-test.log"),
+      stamp+" info IAB_LIFECYCLE received browser sidebar owner sync ownerRoutePath=/local/"+ids[i]+" windowId=1\n");
+    return {...mac,project:path.basename(paths[i]),epoch};
+  }
+  // Each native-data.mjs request starts a new worker. Resume only the private
+  // binding from its predecessor, with a fresh log reader and catalog lookup.
+  async function request(header,prior,control) {
+    const inspect = cardModes({home,prior,readRoutes:routeReader(home),confirm:async()=>true,
+      checkHooks:async()=>({status:"ready"})});
+    try {
+      const mode = await inspect(header,prior?.token,control);
+      return {mode,prior:inspect.binding()};
+    } finally { inspect.close(); }
+  }
+  const snapshot = () => ids.map((id,i)=>frontdeskMode(db,roots[i],id));
+  let header = select(0,1);
+  for (let n=1;n<=100;n++) {
+    const next = n%2, control = n%4<2 ? "reception" : "fullExecution";
+    const before = snapshot(), old = await request(header);
+    assert.equal(old.prior.root,roots[1-next]);
+    header = select(next,n+1);
+    assert.ok((await request(header,old.prior,control)).mode.stale);
+    assert.deepEqual(snapshot(),before);
+    const fresh = await request(header);
+    assert.equal(fresh.prior.root,roots[next]);
+    const changed = await request(header,fresh.prior,control);
+    const after = snapshot();
+    assert.ok(changed.mode.available && !changed.mode.stale);
+    assert.notEqual(after[next].turn,before[next].turn);
+    assert.deepEqual(after[1-next],before[1-next]);
+    assert.ok((await request(header,fresh.prior,control)).mode.stale);
+    assert.deepEqual(snapshot(),after);
+  }
+  assert.equal(db.prepare("SELECT count(*) AS n FROM frontdesk_switches").get().n,100);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM frontdesk_modes").get().n,2);
 });

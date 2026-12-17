@@ -8,6 +8,7 @@ import { hookPluginId, hookStatus, setupHint } from "../plugins/agy/lib/routing.
 import hookManifest from "../plugins/agy-hooks/.codex-plugin/plugin.json" with {type:"json"};
 import { runtimeIssue } from "./runtime.mjs";
 import { nativeStatus, prepareLegacy } from "./install-native.mjs";
+import { macBoardStatus } from "./install-mac.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const market = "codex-agy-local";
@@ -91,7 +92,7 @@ async function run(binary, args) {
 }
 
 const system = { platform: process.platform, node: process.versions.node,
-  subscription: subscriptionOnly, findTool, fileStatus, run, sameRoot, hookStatus, nativeStatus, prepareLegacy };
+  subscription: subscriptionOnly, findTool, fileStatus, run, sameRoot, hookStatus, nativeStatus, prepareLegacy, macBoardStatus };
 
 export async function install(argv, host = system) {
   const steps = [];
@@ -108,8 +109,6 @@ export async function install(argv, host = system) {
 
   if (!["win32", "darwin"].includes(host.platform)) add("platform", "blocked", "UNSUPPORTED_PLATFORM", "Run on Windows or macOS.");
   else add("platform", "ready");
-  if (host.platform === "darwin" && argv.includes("--with-startup"))
-    add("configure-startup", "blocked", "WINDOWS_CARD_ONLY", "Omit --with-startup on macOS. Use npm run quota:panel to view quotas.");
   const issue = await runtimeIssue(host.node, host.sqlite);
   if (issue) add("node", "blocked", "NODE_SQLITE_REQUIRED", issue);
   else add("node", "ready");
@@ -156,15 +155,34 @@ export async function install(argv, host = system) {
 
   const native = host.platform==="win32" && host.nativeStatus;
   if (native) add("native-entry",state?.plugin==="ready"?await host.nativeStatus():"needed");
+  const startup = argv.includes("--with-startup");
+  let board;
+  if (host.platform === "darwin" && !blocked()) {
+    try {
+      board = await host.macBoardStatus();
+      if (["no-compiler", "upgrade-needs-compiler", "unsupported"].includes(board)) {
+        const reason = board !== "unsupported"
+          ? "Install the Command Line Tools with xcode-select --install, then run node scripts/install-mac.mjs install."
+          : "The native board requires macOS 13 or later.";
+        add("mac-board", startup || board === "upgrade-needs-compiler" ? "blocked" : "warning", "MAC_BOARD_UNAVAILABLE",
+          reason + " The quota page is available via node scripts/quota-panel.mjs.");
+      } else add("mac-board", board);
+    } catch {
+      add("mac-board", "blocked", "MAC_BOARD_CONFLICT", "Check the existing Mac board files and permissions. Custom files are preserved.");
+    }
+  }
   if (checking) return done();
   const actions = [];
+  if (board === "needed") actions.push(["configure-mac-board", process.execPath, ["scripts/install-mac.mjs", "install"]]);
   if (state?.market === "missing") actions.push(["register-marketplace", bin.codex, ["plugin", "marketplace", "add", root]]);
   if (state?.plugin !== "ready" || state?.market !== "ready") actions.push(["install-plugin", bin.codex, ["plugin", "add", plugin, "--json"]]);
   if (state?.hookPlugin === "needed")
     actions.push(["install-hook-plugin", bin.codex, ["plugin", "add", hookPluginId, "--json"]]);
   if (native) actions.push(["configure-native", process.execPath, ["scripts/install-native.mjs"]]);
+  if (host.platform === "darwin") actions.push(["configure-mac-worker", process.execPath, ["scripts/install-mac-worker.mjs"]]);
   if (entries?.some(s => s !== "ready")) actions.push(["install-desktop", process.execPath, [desktop]]);
-  if (argv.includes("--with-startup")) actions.push(["configure-startup", "powershell.exe", ["-NoProfile", "-NonInteractive", "-File", "scripts/card-startup.ps1"]]);
+  if (startup && host.platform === "darwin") actions.push(["configure-startup", process.execPath, ["scripts/install-mac.mjs", "login-on"]]);
+  if (startup && host.platform === "win32") actions.push(["configure-startup", "powershell.exe", ["-NoProfile", "-NonInteractive", "-File", "scripts/card-startup.ps1"]]);
   if (!argv.includes("--skip-verify")) actions.push(["verify-tests", process.execPath, ["--test", "test/*.test.mjs"]]);
   for (const [id, binary, args] of actions) {
     if (blocked()) { add(id, "skipped"); continue; }
@@ -185,7 +203,11 @@ export async function install(argv, host = system) {
         if (!installed.some(p => p.pluginId === target && p.installed && p.enabled && p.version === expected)) throw Error();
       }
       add(id, "completed");
-    } catch { add(id, "failed", "STEP_FAILED", "Inspect this step locally. Resolve the failure and rerun --check before retrying; keep host trust and locks intact."); }
+    } catch {
+      if (id === "configure-mac-board") {
+        add(id, "failed", "MAC_BUILD_FAILED", "Run node scripts/install-mac.mjs install to inspect the compiler diagnostics, then retry installation.");
+      } else add(id, "failed", "STEP_FAILED", "Inspect this step locally. Resolve the failure and rerun --check before retrying; keep host trust and locks intact.");
+    }
   }
   if (mode === "install" && !blocked()) hooks = await host.hookStatus(process.cwd(), undefined, true);
   return done();

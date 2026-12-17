@@ -5,7 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
-// This small entry lives outside the versioned cache so a Windows login uses
+// This small entry lives outside the versioned cache so a desktop login uses
 // the active plugin after an upgrade. A removed or disabled plugin stays off.
 const codex = process.argv[2];
 if (!codex || !path.isAbsolute(codex)) throw new Error("需要本机 Codex CLI 的绝对路径");

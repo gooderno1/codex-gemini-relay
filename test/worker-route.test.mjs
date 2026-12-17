@@ -17,7 +17,7 @@ const current = "0.8.3", upgrade = "0.8.5";
 const digest = bytes => createHash("sha256").update(bytes).digest("hex").slice(0,24);
 const entry = dir => pathToFileURL(path.join(dir,"server.mjs")).href;
 
-async function fixture(t, upgradeVersion = upgrade) {
+async function fixture(t, upgradeVersion = upgrade, fromVersion = current) {
   const root = await mkdtemp(path.join(tmpdir(),"worker-route-"));
   t.after(() => rm(root,{recursive:true,force:true,maxRetries:3}));
   const env = {LOCALAPPDATA:path.join(root,"本地 #1"), CODEX_HOME:path.join(root,"profile"),
@@ -36,7 +36,7 @@ async function fixture(t, upgradeVersion = upgrade) {
     await writeFile(path.join(source,"server.mjs"),"export default "+JSON.stringify(version));
     return workerPackage(source,runtime,true);
   }
-  const old = await snapshot(current);
+  const old = await snapshot(fromVersion);
   const target = await snapshot(upgradeVersion);
   const catalog = structuredClone(stock);
   catalog.initialize.serverInfo.version = upgradeVersion;
@@ -51,7 +51,7 @@ async function fixture(t, upgradeVersion = upgrade) {
   const configure = (values = args, binary = command) =>
     writeFile(config,JSON.stringify({mcpServers:{"agy-local":{command:binary,args:values}}}));
   await configure();
-  const route = (override = {}, version = current) => replacement(entry(old),version,{...env,...override});
+  const route = (override = {}, version = fromVersion) => replacement(entry(old),version,{...env,...override});
   return {root,cache,source,manifest,config,old,target,tools,catalog,artifact,route,configure,args,command};
 }
 
@@ -78,6 +78,53 @@ test("the same validated catalog permits 0.8.3+ to reach 0.9.0 and later 0.9 pat
   for (const next of ["0.9.00","0.9.1-beta","0.10.0","1.0.0"]) {
     const {route}=await fixture(t,next);
     assert.equal(await route({},"0.8.5"),undefined,next);
+  }
+});
+
+test("0.9.x connections keep their original worker when the 1.0 installer replaces the cache", async t => {
+  for (const previous of ["0.9.0","0.9.1"]) {
+    const {route,old,source} = await fixture(t,"1.0.0",previous);
+    const server = path.join(old,"server.mjs");
+    const original = await readFile(server);
+    assert.equal(await route(),undefined);
+    assert.deepEqual(await readFile(server),original);
+    assert.equal((await import(entry(old))).default,previous);
+    await rename(source,source+"-offline");
+    assert.equal(await route(),undefined);
+    assert.equal((await import(entry(old)+"?restart")).default,previous);
+  }
+});
+
+test("1.0 workers load only newer stable 1.0 patches from the same verified profile", async t => {
+  for (const [previous,next] of [["1.0.0","1.0.1"],["1.0.9","1.0.10"]]) {
+    const {route,target,old,cache,source,tools} = await fixture(t,next,previous);
+    assert.equal(await route(),entry(target));
+    assert.equal((await import(await route())).default,next);
+    assert.equal(await route({CODEX_AGY_SCOPE:"unrelated"}),undefined);
+    for (const v of ["0.9.1",next,"1.0.11","1.0.0-beta","1.1.0","2.0.0"])
+      assert.equal(await route({},v),undefined,v);
+    // Incompatible neighbors do not make the only eligible patch ambiguous.
+    const neighbor = async v => {
+      const dir = path.join(cache,v,".codex-plugin");
+      await mkdir(dir,{recursive:true});
+      await writeFile(path.join(dir,"plugin.json"),JSON.stringify({name:"agy",version:v}));
+    };
+    for (const v of ["0.9.1","1.1.0","2.0.0"]) await neighbor(v);
+    assert.equal(await route(),entry(target));
+    const bytes = await readFile(tools);
+    await writeFile(tools,Buffer.concat([bytes,Buffer.from(" ")]));
+    assert.equal(await route(),undefined);
+    await writeFile(tools,bytes);
+    assert.equal(await route(),entry(target));
+    await neighbor("1.0.12");
+    assert.equal(await route(),undefined);
+    await rename(source,source+"-offline");
+    assert.equal(await route(),undefined);
+    assert.equal((await import(entry(old))).default,previous);
+  }
+  for (const next of ["0.9.9","1.0.0","1.0.01","1.0.2-beta","1.0.9007199254740992","1.1.0","2.0.0"]) {
+    const {route} = await fixture(t,next,"1.0.1");
+    assert.equal(await route(),undefined,next);
   }
 });
 

@@ -158,6 +158,14 @@ async function update(checkOnly, expectedVersion) {
     const overlay = path.join(root,"plugins","agy","overlay","overlay.mjs");
     const {command} = await import(pathToFileURL(overlay));
     const card = process.platform === "win32" ? await command().catch(() => null) : null;
+    if (process.platform === "darwin") {
+      const {boardCommand} = await import(pathToFileURL(path.join(root,"plugins/agy/mac/control.mjs")));
+      const board = await boardCommand("status").catch(()=>null);
+      if (board?.running && board.loadedVersion !== after.version)
+        cardNotice = "新版已安装，重新启动看板后生效。";
+      else if (!board?.installed)
+        cardNotice = "原生看板尚未安装，请检查 macOS 版本和命令行工具。";
+    }
     if (card && compareVersions(card.version, after.version) < 0) {
       try {
         const output = await run(process.execPath,[overlay,"start",...(card.lifetime==="windows-session"?["--session"]:[])],"额度卡重载失败。",30000);

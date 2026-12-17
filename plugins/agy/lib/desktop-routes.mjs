@@ -22,7 +22,9 @@ export function updateRoutes(routes, lines, since, observe) {
   }
 }
 
-export const logs = path.join(homedir(), "AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Local/Codex/Logs");
+export const logs = path.join(homedir(), process.platform === "darwin"
+  ? "Library/Logs/com.openai.codex"
+  : "AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Local/Codex/Logs");
 export function routeReader(directory = logs, observe) {
   let processKey, positions, routes;
   function entries(header) {

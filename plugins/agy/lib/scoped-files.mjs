@@ -2,6 +2,10 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { policyMode } from "./chat-policy.mjs";
+import { macPath, macScoped } from "./mac-scoped.mjs";
+
+const mac = process.platform === "darwin";
+const folded = file => mac ? macPath(file).normalize("NFD").toUpperCase().toLowerCase() : file;
 
 const beneath = (root,target) => {
   const rel = path.relative(root,target);
@@ -14,11 +18,13 @@ export function scopedTarget(context, action) {
       typeof action.path !== "string" || !action.path || action.path.length > 2048 ||
       (writing && (mode !== "workspace-write" || typeof action.text !== "string" || Buffer.byteLength(action.text)>262144))) return null;
   const cwd = context.cwd;
-  if (!path.isAbsolute(cwd) || /^(?:[\\/]{2}|[a-z]:[^\\/])/iu.test(action.path)) return null;
-  const components = action.path.replace(/^[a-z]:[\\/]/iu,"").split(/[\\/]/u);
+  if (typeof cwd !== "string" || !path.isAbsolute(cwd) || /^(?:[\\/]{2}|[a-z]:[^\\/])/iu.test(action.path)) return null;
+  if (mac && (action.path.includes("\\") || !action.path.isWellFormed() || (writing && !action.text.isWellFormed()))) return null;
+  const components = (mac ? action.path.replace(/^\//u,"") : action.path).replace(/^[a-z]:[\\/]/iu,"").split(/[\\/]/u);
   if (components.some(s=>!s || s==="." || s===".." || /[~<>:"|?*\x00-\x1f]/u.test(s) || /[. ]$/u.test(s) ||
       /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]|conin\$|conout\$)(?:\.|$)/iu.test(s))) return null;
   const target = path.resolve(cwd,action.path);
+  if (mac && (target.startsWith("/System/Volumes/") || /^[a-z]:/iu.test(action.path))) return null;
   if (writing && target.split(path.sep).some(s=>[".git",".agents",".codex"].includes(s.toLowerCase()))) return null;
   if (Object.keys(context.permission_profile.file_system).some(k=>!["type","entries"].includes(k)) ||
       Object.keys(context.sandbox_policy).some(k=>!["type","writable_roots","network_access","exclude_tmpdir_env_var","exclude_slash_tmp"].includes(k))) return null;
@@ -38,7 +44,7 @@ export function scopedTarget(context, action) {
       continue;
     }
     if (entry.path?.type!=="path" || typeof entry.path.path!=="string" || !path.isAbsolute(entry.path.path)) return null;
-    if (!beneath(entry.path.path,target)) continue;
+    if (!beneath(folded(entry.path.path),folded(target))) continue;
     if (entry.access==="none" || (writing && entry.access==="read")) return null;
     if (exactTree(entry.path.path,target)) {
       readable = true;
@@ -49,10 +55,13 @@ export function scopedTarget(context, action) {
   return target;
 }
 
-export async function scopedFile(context, action) {
+export async function scopedFile(context, action, { authorize = async () => {}, signal } = {}) {
   const target = scopedTarget(context,action);
   if (!target) return {status:"outside",reason:"该文件操作超出本聊天可由 agy 直接使用的文件范围。"};
+  if (mac) return macScoped(target, action, authorize, signal);
   if (process.platform!=="win32") return {status:"unavailable",reason:"此平台尚未接入限定路径的文件工具。"};
+  await authorize();
+  signal?.throwIfAborted();
   const exe = path.join(process.env.SystemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe");
   const script = fileURLToPath(new URL("./scoped-file.ps1",import.meta.url));
   return new Promise((resolve,reject)=>{

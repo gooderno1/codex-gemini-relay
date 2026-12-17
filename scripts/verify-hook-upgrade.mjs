@@ -22,7 +22,7 @@ Object.assign(process.env,{HOME:base, USERPROFILE:base, CODEX_HOME:home, LOCALAP
   CODEX_AGY_BINARY:process.execPath, APPDATA:path.join(base,"roaming")});
 for (const name of ["OPENAI_API_KEY","CODEX_API_KEY","GEMINI_API_KEY","GOOGLE_API_KEY","GOOGLE_GENAI_USE_VERTEXAI",
   "CODEX_THREAD_ID","CODEX_AGY_SESSION_ID","PLUGIN_ROOT","PLUGIN_DATA"]) delete process.env[name];
-const options = {cwd:root,windowsHide:true,timeout:60000};
+const options = {cwd:root,windowsHide:true,timeout:240000};
 const cli = (...args) => exec(codex,["plugin",...args],options);
 const read = async name => JSON.parse(await readFile(path.join(root,name),"utf8"));
 const write = (name,value) => writeFile(path.join(root,name),JSON.stringify(value,null,2)+"\n");

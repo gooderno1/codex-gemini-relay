@@ -37,6 +37,10 @@ async function sessionPipe() {
   return pipe + "-" + session;
 }
 export async function command(action = "status") {
+  if (process.platform === "darwin") {
+    const {boardCommand} = await import("../mac/control.mjs");
+    return boardCommand(action);
+  }
   const target = await sessionPipe();
   try { return await request(target,action); } catch (error) {
     // Even a blocked or missing Node worker must not prevent an update.
@@ -85,6 +89,10 @@ function environment() {
 // The signed-in session owns the tray, which can survive a broken card or a
 // missing plugin cache. Build a candidate before retiring the previous owner.
 export async function startOverlay(userSession = false, automatic = false) {
+  if (process.platform === "darwin") {
+    const {startBoard} = await import("../mac/control.mjs");
+    return startBoard(userSession, automatic);
+  }
   if (process.platform !== "win32" || process.env.CODEX_AGY_QUOTA_WORKER === "1") return;
   const existing = await command().catch(()=>null);
   if (existing) {
@@ -274,8 +282,14 @@ export async function serve(userSession) {
 }
 
 async function main(action) {
+  if (process.platform === "darwin") {
+    if (action === "auto") return startOverlay(false, true);
+    const {boardCommand} = await import("../mac/control.mjs");
+    console.log(JSON.stringify(await boardCommand(action, process.argv.includes("--session"))));
+    return;
+  }
   if (process.platform !== "win32")
-    throw Error("桌面浮动额度卡仅支持 Windows。请运行 npm run quota:panel，打开终端显示的本机地址。");
+    throw Error("桌面额度卡支持 Windows 和 macOS。请运行 node scripts/quota-panel.mjs 查看网页额度。");
   const userSession = process.argv.includes("--session");
   if (action === "startup" || action === "remove-startup") {
     await exec(await executable(),["--"+action],{env:environment(),windowsHide:true,timeout:30000});

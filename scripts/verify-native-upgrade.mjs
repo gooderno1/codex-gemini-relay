@@ -1,10 +1,10 @@
-// Windows integration check. Requires v0.8.2 through v0.8.5 and v0.9.0 tags, Git and Codex CLI.
+// Windows integration check. Requires v0.8.2 through v0.8.5, v0.9.0 and v0.9.1 tags, Git and Codex CLI.
 // Use real installers and native pipes, but no sign-in, model calls or trust changes.
 import assert from "node:assert/strict";
 import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { exec, executable, Rpc } from "../plugins/agy/lib/process.mjs";
 import { version } from "../plugins/agy/lib/version.mjs";
 
@@ -17,7 +17,8 @@ const root = path.join(base, "Relay checkout"), project = path.join(base, "åˆæˆ
 const home = path.join(base, ".codex"), market = "codex-agy-local";
 const cache = v => path.join(home, "plugins/cache", market, "agy", v);
 const legacy = "0.8.2", firstWorker = "0.8.3", mediaWorker = "0.8.4", routedWorker = "0.8.5";
-const previous = "0.9.0";
+const first09 = "0.9.0", previous = "0.9.1";
+assert.match(version,/^1\.0\.(0|[1-9]\d*)$/, "Revisit native upgrade coverage for a new worker generation");
 const next = version.replace(/\d+$/, n => String(Number(n) + 1));
 const files = ["plugins", "scripts", "desktop-prompts", "desktop-skills", ".agents", "package.json"];
 const pages = [["ui.html", "main.html"], ["frontdesk.html", "frontdesk.html"]];
@@ -160,30 +161,63 @@ try {
   await idle();
   console.log("Tagged 0.8.5 routed the live 0.8.3 pipe, with 0.8.4 still unmodified");
 
-  // Exercise the actual 0.9.0 entry that existing chats still run. Unlike
-  // the older snapshots, it must pick up the new worker without a rewrite.
-  await unpack(previous);
-  const prior = await install(previous);
-  const originalPrior = await readFile(server(prior));
-  const priorPipe = await connect(prior, previous);
+  // Keep the actual released 0.9.0 and 0.9.1 bridges open. Before testing
+  // the major boundary, prove that the old compatible patch path still works.
+  await unpack(first09);
+  const first09Config = await install(first09);
+  const first09Pipe = await connect(first09Config, first09);
   assert.deepEqual(await readdir(cache(legacy)), ["server.mjs"]);
   assert.ok(!(await readFile(server(initial))).equals(previousEntry));
   assert.ok(!(await readFile(server(media))).equals(originalMedia));
   assert.ok(!(await readFile(server(routed))).equals(originalRouted));
+  await check(first09Pipe, first09);
+  await check(earlier, first09, firstWorker);
+  await idle();
+
+  const retained = new Map();
+  async function remember(config) {
+    for (const relative of ["server.mjs","lib/worker-route.mjs"]) {
+      const file = path.join(config.args[2],relative);
+      retained.set(file,await readFile(file));
+    }
+  }
+  await remember(first09Config);
+  await unpack(previous);
+  const prior = await install(previous);
+  const priorPipe = await connect(prior, previous);
+  await remember(prior);
+  await check(first09Pipe, previous, first09);
   await check(priorPipe, previous);
   await check(earlier, previous, firstWorker);
+  await check(stock, previous, mediaWorker);
+  await check(receivedPatch, previous, routedWorker);
+  await check(old, previous, firstWorker);
   await idle();
+
+  // 0.9 routes only within major zero. Once the 0.9 cache disappears the
+  // old 0.8 bridges also resume their own snapshots, not a new 1.0 worker.
+  async function checkRetained() {
+    for (const [file,bytes] of retained)
+      assert.ok((await readFile(file)).equals(bytes),"A released 0.9 worker was rewritten");
+    for (const [pipe,release] of [[earlier,firstWorker],[stock,mediaWorker],[receivedPatch,routedWorker],
+      [first09Pipe,first09],[priorPipe,previous]]) await check(pipe,release);
+  }
 
   for (const name of files) await cp(path.join(repo, name), path.join(root, name), { recursive: true });
   await mark(version);
   const current = await install(version);
   assert.notEqual(current.args[2], prior.args[2]);
-  assert.ok((await readFile(server(prior))).equals(originalPrior));
-  await check(priorPipe, version, previous);
-  await check(stock, version, mediaWorker);
-  await check(receivedPatch, version, routedWorker);
-  await check(earlier, version, firstWorker);
-  await check(old, version, firstWorker);
+  await checkRetained();
+  // 0.8.2 uses a cache forwarder, not a pinned worker. The host may have
+  // retained it or removed it during installation. Check the exact target.
+  const forwarder = path.join(cache(legacy),"server.mjs");
+  const forwarded = await readFile(forwarder,"utf8");
+  const known = [[initial,firstWorker],[media,mediaWorker],[routed,routedWorker],
+    [first09Config,first09],[prior,previous],[current,version]];
+  const linked = known.find(([config])=>forwarded === "// Codex agy legacy bridge\nimport "+
+    JSON.stringify(pathToFileURL(server(config)).href)+";\n");
+  assert.ok(linked,"Unexpected 0.8.2 bridge target");
+  await check(old,linked[1]);
   await idle();
   // Simulate an interrupted migration after the main package was registered.
   await rename(cache(legacy),path.join(base,"unavailable-forwarder"));
@@ -191,11 +225,11 @@ try {
   assert.equal(repaired.args[2], current.args[2]);
   assert.deepEqual(await readdir(cache(legacy)), ["server.mjs"]);
   await check(old, version);
-  await check(earlier, version, firstWorker);
+  await checkRetained();
   const pinned = await connect(current, version);
   await check(pinned, version);
   await idle();
-  console.log("All six pipes reached worker", version, "after upgrade and forwarder repair");
+  console.log("Seven live pipes verified across the major upgrade, including five retained 0.x workers");
 
   for (const name of ["package.json", "plugins/agy/.codex-plugin/plugin.json", "plugins/agy/.mcp.json",
     "plugins/agy/ui.html", "plugins/agy/frontdesk.html", "plugins/agy/overlay/TrayHost.cs", "plugins/agy/overlay/WindowSettings.cs"]) {
@@ -210,16 +244,13 @@ try {
   assert.notEqual(latest.args[2], initial.args[2]);
   const fresh = await connect(latest, next);
   for (let pass = 0; pass < 2; pass++) {
-    await check(old, next, version);
-    await check(earlier, next, firstWorker);
-    await check(stock, next, mediaWorker);
-    await check(receivedPatch, next, routedWorker);
-    await check(priorPipe, next, previous);
-    await check(pinned, next, version);
+    await checkRetained();
+    await check(old, next);
+    await check(pinned, next);
     await check(fresh, next);
     await idle();
   }
-  console.log("All seven pipes resumed on worker", next, "with both pages and agy_status verified");
+  console.log("Eight pipes resumed twice: five retained 0.x workers and three on",next);
 } catch (error) {
   console.error("Upgrade check failed:", error.message, error.stdout?.slice(-1600));
   throw error;

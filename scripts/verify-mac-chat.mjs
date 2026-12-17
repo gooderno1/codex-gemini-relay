@@ -1,0 +1,168 @@
+// macOS only. Run the actual Swift pipe client and the checkout's Node worker.
+// The desktop, project, route log and Hooks RPC server are disposable fixtures.
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {randomUUID} from "node:crypto";
+import {mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import {DatabaseSync} from "node:sqlite";
+import {fileURLToPath} from "node:url";
+
+if (process.platform !== "darwin") {
+  console.log("Skipping Mac relay verification on a non-macOS host.");
+  process.exit(0);
+}
+
+const root = fileURLToPath(new URL("../",import.meta.url));
+const home = realpathSync(mkdtempSync(path.join(tmpdir(),"relay-mac-chat-")));
+try {
+  const codex = path.join(home,".codex"), state = path.join(home,"state");
+  const project = path.join(home,"Example"), board = path.join(home,"board");
+  const started = Date.now()-15000;
+  const day = new Date(started).toISOString().slice(0,10).split("-");
+  const logs = path.join(home,"Library/Logs/com.openai.codex",...day);
+  for (const dir of [codex,state,project,board,logs]) mkdirSync(dir,{recursive:true});
+  const thread = randomUUID(), draft = "client-new-thread:"+randomUUID();
+  const header = {macOS:true,macWindowCount:1,hwnd:"test",epoch:1,pid:7137,started,
+    title:"Synthetic conversation",project:"Example",titleButton:true,canDock:true};
+  const db = new DatabaseSync(path.join(codex,"state_5.sqlite"));
+  try {
+    db.exec("CREATE TABLE threads(id TEXT PRIMARY KEY,cwd TEXT,title TEXT);"+
+      "CREATE TABLE projects(id,name); CREATE TABLE project_roots(project_id,position,path)");
+    db.prepare("INSERT INTO threads VALUES(?,?,?)").run(thread,project,header.title);
+    db.prepare("INSERT INTO projects VALUES(1,?)").run(header.project);
+    db.prepare("INSERT INTO project_roots VALUES(1,0,?)").run(project);
+  } finally { db.close(); }
+
+  function row(offset,client,route) {
+    return new Date(started+offset).toISOString()+" info IAB_LIFECYCLE received browser sidebar owner sync "+
+      "conversationId="+client+" ownerRoutePath="+route+" windowId=1\n";
+  }
+  const log = path.join(logs,"desktop-"+header.pid+"-t0-synthetic.log");
+  writeFileSync(log,row(10,thread,"/local/"+thread));
+  const input = {header,log,firstDraft:row(20,draft,"/"),nextDraft:row(30,"client-new-thread:"+randomUUID(),"/")};
+
+  // Keep the production hook-status path, including an initial partial frame,
+  // but allow only two RPC methods and never invoke a user's installed CLI.
+  const cli = path.join(home,"synthetic-codex.cjs");
+  writeFileSync(cli,`#!/usr/bin/env node
+const lines = require("node:readline").createInterface({input:process.stdin});
+lines.on("line",line=>{
+  const {method,id,params} = JSON.parse(line);
+  const reply = result => console.log(JSON.stringify({id,result}));
+  if (method === "initialize") reply({});
+  else if (method === "hooks/list" && params.cwds.length === 1 && params.cwds[0] === process.cwd())
+    setTimeout(()=>reply({data:[{hooks:[]}]}),95);
+  else if (method !== "initialized") process.exit(2);
+});
+`,{mode:0o700});
+  const main = path.join(home,"main.swift"), binary = path.join(home,"check");
+  writeFileSync(main,String.raw`
+import Foundation
+import Darwin
+
+func check(_ ok: Bool, _ name: String) {
+    if !ok { fputs("Mac verification failed: \(name)\n", stderr); exit(1) }
+}
+let input = try JSONSerialization.jsonObject(with: FileHandle.standardInput.readDataToEndOfFile()) as! JSON
+guard let relay = Relay() else { exit(2) }
+let header = input.object("header")
+func append(_ key: String) throws {
+    let stream = try FileHandle(forWritingTo: URL(fileURLWithPath:input.string("log")))
+    defer { try? stream.close() }
+    try stream.seekToEnd()
+    try stream.write(contentsOf:Data(input.string(key).utf8))
+}
+func request(_ view: JSON, _ binding: JSON? = nil, _ control: String = "", allow: Bool? = nil,
+             change: Bool = false) -> JSON {
+    var payload: JSON = ["kind":"mode","header":view,"control":control]
+    if let binding {
+        payload["prior"] = binding
+        payload["token"] = binding.string("token")
+    }
+    var result: JSON?, calls = 0
+    relay.run(.chat,payload,confirm:{
+        calls += 1
+        if change { do { try append("nextDraft") } catch { exit(3) } }
+        return allow == true
+    }) { result = $0 }
+    let timeout = Date().addingTimeInterval(10)
+    while result == nil && Date() < timeout { RunLoop.main.run(until:Date().addingTimeInterval(0.01)) }
+    check(result?["mode"] != nil, "worker completed")
+    check(calls == (allow == nil ? 0 : 1), "one confirmation per requested write")
+    return result!
+}
+
+let first = request(header)
+let prior = first.object("prior")
+check(!prior.string("token").isEmpty && !first.object("mode").flag("active"), "initial binding")
+check(first.object("mode").string("hookState") == "action_required", "final hook reply after partial frame")
+let denied = request(header,prior,"reception",allow:false)
+check(!denied.object("mode").flag("available"), "denied click")
+check(!request(header).object("mode").flag("active"), "denied click left state untouched")
+let accepted = request(header,prior,"reception",allow:true)
+check(accepted.object("mode").flag("active") && !accepted.object("mode").flag("fullExecution"), "reception")
+let replay = request(header,prior,"fullExecution",allow:true).object("mode")
+check(replay.flag("stale") && !replay.flag("fullExecution"), "replayed click")
+let full = request(header,accepted.object("prior"),"fullExecution",allow:true).object("mode")
+check(full.flag("active") && full.flag("fullExecution"), "full execution")
+
+var draft = header
+draft["epoch"] = 2
+draft["titleButton"] = false
+draft["title"] = ""
+draft["newChat"] = true
+try append("firstDraft")
+let pending = request(draft).object("prior")
+check(!pending.string("token").isEmpty, "draft binding")
+let moved = request(draft,pending,"reception",allow:true,change:true).object("mode")
+check(moved.flag("stale") && !moved.flag("available"), "route changed during confirmation")
+let fresh = request(draft).object("prior")
+let enabled = request(draft,fresh,"fullExecution",allow:true).object("mode")
+check(enabled.flag("newChat") && enabled.flag("active") && enabled.flag("fullExecution"), "new draft")
+
+let group = QuotaGroup(["name":"example","manualResetsRemaining":0,"rows":[
+    ["label":"missing"], ["label":"high","value":98],
+    ["label":"later","value":10,"reset":"2030-01-02T00:00:00Z"],
+    ["label":"earlier","value":10,"reset":"2030-01-01T00:00:00.000Z"]
+] as [JSON]])
+check(group.lowest?.label == "earlier" && group.lowest?.value == 10, "lowest quota and reset tie")
+check(group.manual == 0 && group.rows.first?.percent == "—", "missing and manual zero")
+let zero = QuotaGroup(["rows":[["value":4],["value":0]] as [JSON]])
+check(zero.lowest?.percent == "0%", "zero balance")
+check(QuotaGroup(["rows":[["label":"missing"]]]).lowest == nil, "all values missing")
+
+for (x,y,expectedY) in [(-1770.0,100.0,180.0),(1550.0,400.0,-120.0),(90.0,-1000.0,1280.0),(10.0,1100.0,-820.0)] {
+    let bounds = CGRect(x:x,y:y,width:1280,height:800)
+    let actual = ChatTarget.appKitFrame(bounds,primaryHeight:1080)
+    check(actual == CGRect(x:x,y:expectedY,width:1280,height:800), "secondary screen coordinates")
+}
+print("verified")
+`);
+  execFileSync("/usr/bin/xcrun",["swiftc","-warnings-as-errors","plugins/agy/mac/Relay.swift",
+    "plugins/agy/mac/ChatTarget.swift",main,"-o",binary],{cwd:root,timeout:120000});
+  // Use an allowlist. In particular, do not inherit user state, NODE_OPTIONS,
+  // model credentials, plugin paths, or an existing session ID.
+  const env = {
+    HOME:home,TMPDIR:home,PATH:"/usr/bin:/bin",CODEX_HOME:codex,CODEX_AGY_DATA:state,
+    CODEX_AGY_MAC_DIR:board,CODEX_AGY_CARD_NODE:process.execPath,CODEX_AGY_ROOT:root,
+    CODEX_AGY_CODEX_BINARY:cli,CODEX_AGY_BINARY:"/usr/bin/false",
+  };
+  const result = execFileSync(binary,[],{cwd:home,env,input:JSON.stringify(input),encoding:"utf8",timeout:45000});
+  assert.equal(result.trim(),"verified");
+  const saved = new DatabaseSync(path.join(state,"state.sqlite"),{readOnly:true});
+  try {
+    const changes = saved.prepare("SELECT root,thread,active,full_execution FROM frontdesk_switches ORDER BY rowid").all();
+    assert.deepEqual(changes.map(r=>[r.root,r.thread,r.active,r.full_execution]),
+      [[project,thread,1,0],[project,thread,1,1]]);
+    const drafts = saved.prepare("SELECT root,client,active,full_execution FROM frontdesk_drafts").all();
+    assert.equal(drafts.length,1);
+    assert.equal(drafts[0].root,project);
+    assert.ok(input.nextDraft.includes("conversationId="+drafts[0].client+" "));
+    assert.deepEqual([drafts[0].active,drafts[0].full_execution],[1,1]);
+  } finally { saved.close(); }
+  console.log("Mac relay passed: 10 Swift → Node exchanges, denial, acceptance, replay, draft switch, quota and 4 screen offsets.");
+} finally {
+  rmSync(home,{recursive:true,force:true});
+}

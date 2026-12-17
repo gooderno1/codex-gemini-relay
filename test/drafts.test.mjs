@@ -122,3 +122,26 @@ test("a delayed first route is recoverable before the first tool, without relyin
   assert.equal(flow(db,[root,thread,turn]).phase,"intake");
   assert.equal(frontdeskMode(db,root,thread).active,true);
 });
+
+test("Mac draft switching requires one focused window and a fresh local route, then binds the first turn once", async t => {
+  const {root,db,header,client,thread,card,log,prompt} = await fixture(t);
+  const mac = {...header,macOS:true,macWindowCount:1,canDock:true};
+  const visible = await card(null,"reception",mac);
+  assert.ok(visible.available && visible.token && visible.canDock);
+  const rejected = await card(visible.binding,"reception",{...mac,macWindowCount:2});
+  assert.ok(!rejected.available && !rejected.token);
+  const changed = await card(visible.binding,"reception",mac,async()=>{
+    log("client-new-thread:"+randomUUID());
+    return true;
+  });
+  assert.ok(!changed.available && changed.stale);
+  log(client);
+  const updated = await card(null,"reception",mac);
+  const enabled = await card(updated.binding,"reception",mac);
+  assert.ok(enabled.active && !enabled.fullExecution);
+  log(client,"/local/"+thread);
+  assert.match((await prompt()).hookSpecificOutput.additionalContext,/agy_submit/);
+  assert.ok(frontdeskMode(db,root,thread).active);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM frontdesk_drafts").get().n,0);
+  assert.ok(!(await card(enabled.binding,"fullExecution",mac)).available);
+});

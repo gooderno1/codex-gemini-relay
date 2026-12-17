@@ -2,7 +2,7 @@
 
 [简体中文](AI_INSTALL.zh-CN.md) · English
 
-Use this procedure when the user wants to install version **0.9.1** into their current macOS or Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
+Use this procedure when the user wants to install version **1.0.0** into their current macOS or Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
 
 ## Answering “Can I use it now?”
 
@@ -38,13 +38,22 @@ node scripts/install.mjs --check --json
 - **Dry run** reports the steps that would change the installation. Both preview modes avoid invoking the Codex CLI, which can create temporary state even when listing plugins.
 - **Install** confirms the marketplace with the CLI, registers the checkout if needed, installs `agy@codex-agy-local` and the separately versioned `agy-hooks@codex-agy-local`, and installs the desktop entries. An up-to-date companion stays in place. A disabled companion stays disabled. The installer runs the entire test suite with the current Node executable.
 - **Post-check** should show `ready` for marketplace, main plugin, hook companion and desktop entries. Report the test result and manual steps separately. A passing file check cannot verify desktop hook trust, sign-in, quota availability or an actual model response.
-- On Windows the installer stages the bundled x64 runtime and generates local absolute paths for the installed plugin version. Check that `native-entry` is `ready`. If configuration fails, preserve custom manifests and host locks. Keep machine-specific paths out of source control. macOS retains the portable Node entry.
+- On Windows the installer stages the bundled x64 runtime and generates local absolute paths for the installed plugin version. Check that `native-entry` is `ready`. If configuration fails, preserve custom manifests and host locks. Keep machine-specific paths out of source control.
+
+### Mac board and background service
+
+- Both the main plugin and hook companion ship as `1.0.0`. Verify `version`, `hookVersion` and the three hook checks independently. Upgrading from an older companion requires the user to review the changed hooks.
+- The native board requires macOS 13 or later with Apple Command Line Tools or Xcode. The installer builds the app and a versioned file helper before replacing the managed app. The MCP service uses Node. The `configure-mac-worker` step preserves resources for open connections across upgrades.
+- Look for `mac-board` set to `ready` in the post-check. The next desktop plugin load starts the board. Use `node scripts/install-mac.mjs status` to compare the installed `version`, running `loadedVersion`, `running` and `login`. Use `start` to open an existing board, `restart` to load an upgrade or `stop` to pause automatic launch for this host session. Keep the original checkout.
+- Quotas and updates work without Accessibility permission. For chat recognition and docking, the user can enable Codex Gemini Relay in macOS Accessibility settings. Switches require a single foreground Codex window and a unique match to a local chat or draft. With multiple windows or uncertain identity, use `/agy` or `/agyoff` in the target chat.
+
+### Other installation options
 
 On Windows, preserve runtime snapshots needed by open connections. A `SCAN_UNAVAILABLE` warning means that the installer could not check for legacy pipes. If `Transport closed` persists, let other work finish, restart Codex and check status in the original chat. Do not resubmit work automatically.
 
 The JSON fields are `version`, `hookVersion`, `mode`, `ok`, `steps`, `hooks` and `manualSteps`. Each step contains `id`, `status`, `code` and `remedy`. Check `hook-plugin` separately from `plugin`. The two versions can differ. An exit code of 1 or `ok: false` means stop and inspect the failed or blocked step. A successful check with `needed` means that installation can proceed. A successful install has completed the selected actions.
 
-Only add `--with-startup` when the user requests a quota card at Windows sign-in. Use `--skip-verify` if the user elects to skip the test suite, and report the skipped verification.
+Only add `--with-startup` when the user requests a quota card at Windows or macOS sign-in. Use `--skip-verify` if the user elects to skip the test suite, and report the skipped verification.
 
 ## Updating an installation
 
@@ -58,6 +67,8 @@ If an older updater requires Node 24, recheck and install 0.5.2 or later. For `N
 
 | Result | Next action |
 | --- | --- |
+| `MAC_BOARD_UNAVAILABLE` | A first install may proceed with a warning. Report that the native board is unavailable. Upgrading an existing board that needs recompilation or requesting login startup blocks installation. Check the OS and, if needed, have the user complete `xcode-select --install` before retrying. Use `node scripts/quota-panel.mjs` for web access. |
+| `MAC_BUILD_FAILED` or `MAC_BOARD_CONFLICT` | For compiler diagnostics, run `node scripts/install-mac.mjs install` in the original checkout. For a conflict, preserve the existing app, configuration or login item and identify the conflict. |
 | Missing tool, unsupported platform or Node/SQLite prerequisite | Identify the prerequisite to the user. After it is available to this shell, repeat the check. |
 | `SUBSCRIPTION_CONFIG` | Ask the user to review their Antigravity provider and overage settings or remove metered credentials from the installer environment. Keep credentials out of messages and logs. |
 | `MARKETPLACE_CONFLICT` or `PLUGIN_DISABLED` | Show the conflict or disabled state. Leave the existing installation in place until the user chooses how to proceed. |
@@ -67,6 +78,6 @@ If an older updater requires Node 24, recheck and install 0.5.2 or later. For `N
 ## Desktop steps for the user
 
 1. Open **File → New Window** in Codex Desktop and select the chat. A new window loads the slash prompts.
-2. When Codex requests review, go to **Settings → Hooks** and review the hooks under **agy 接待 Hooks** for message registration, tool order and final reply. The first migration from versions through 0.7.2 requires a new review. Skip this step when all three are ready. Hook approval belongs to the user. The installer never edits hook trust, removes locks, enables billing, or starts a model session.
+2. When Codex requests review, go to **Settings → Hooks** and review the hooks under **agy 接待 Hooks** for message registration, tool order and final reply. Upgrading from earlier hooks to 1.0.0 requires a new review. Skip this step when all three are ready. Hook approval belongs to the user. The installer never edits hook trust, removes locks, enables billing, or starts a model session.
 
-After the review, send `/agy` in a disposable chat to try reception. [English guide](../README.en.md) · [中文说明](../README.md)
+After review, send `/agy` in a disposable chat and verify reception with an ordinary follow-up. Test the [Mac board](../README.en.md#mac-menu-bar-and-quota-board) separately. [English guide](../README.en.md) · [中文说明](../README.md)

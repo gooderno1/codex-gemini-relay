@@ -15,7 +15,11 @@ export function macExecutable(name) {
     path.dirname(process.execPath), path.join(homedir(), ".local/bin"),
     "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
   ];
-  if (name === "codex") dirs.push("/Applications/Codex.app/Contents/Resources");
+  if (name === "codex") for (const bundle of ["ChatGPT","Codex"]) {
+    const base = "/Applications/" + bundle + ".app/Contents";
+    dirs.push(base+"/Resources", base+"/Resources/codex-cli/CodexCLI.app/Contents/MacOS", base+"/Resources/CodexCLI.app/Contents/MacOS",
+      base+"/Helpers/CodexCLI.app/Contents/MacOS");
+  }
   for (const dir of dirs) {
     const file = path.join(dir, name);
     try {

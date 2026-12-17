@@ -209,19 +209,28 @@ async function runFrontdesk(meta, review, observe) {
   }
   return beginNative(meta, (dispatch,signal,waits) => submit(process.cwd(),meta,false,review,dispatch,signal,waits), {observe});
 }
-if (process.argv[2] === "--native-catalog") {
+export {dispatch, hasLiveNativeCalls, cancelAllNative};
+export async function catalog() {
   const catalog = {};
   for (const method of ["initialize","tools/list","resources/list","resources/templates/list","ping"])
     catalog[method] = await dispatch(method,{clientInfo:{name:"probe-catalog"}});
-  process.stdout.write(JSON.stringify(catalog));
+  return catalog;
+}
+if (new URL(import.meta.url).search === "?mac-worker") {
+  // Loaded by an existing transport. It owns stdin and all cancellation.
+} else if (process.argv[2] === "--native-catalog") {
+  process.stdout.write(JSON.stringify(await catalog()));
 } else if (process.argv[2] === "--stdio-worker") {
   const {replacement} = await import("./lib/worker-route.mjs");
   const next = await replacement(import.meta.url, version);
   if (next) await import(next);
   else serve();
+} else if (process.platform === "darwin") {
+  const {macRuntime} = await import("./mac/runtime.mjs");
+  serve(macRuntime(import.meta.url,version,{dispatch,hasLiveNativeCalls,cancelAllNative}));
 } else serve();
 
-function serve() {
+function serve(mac) {
 const lines = createInterface({ input: process.stdin });
 const requests = new Map();
 let received = 0, last = 0;
@@ -234,6 +243,7 @@ if (process.argv[2] === "--stdio-worker") {
 lines.on("close", () => {
   for (const controller of requests.values()) controller.abort();
   cancelAllNative();
+  mac?.close();
 });
 lines.on("line", async (line) => {
   received++; last=Date.now();
@@ -249,11 +259,15 @@ lines.on("line", async (line) => {
   }
   try {
     const controller = new AbortController();
+    const idle = requests.size === 0;
     requests.set(req.id,controller);
-    const data = await dispatch(req.method, req.params || {}, task => {
+    const run = mac ? (await mac.acquire(idle)).dispatch : dispatch;
+    if (controller.signal.aborted) return;
+    const data = await run(req.method, req.params || {}, task => {
       if (controller.signal.aborted) task.cancel();
       else controller.signal.addEventListener("abort",task.cancel,{once:true});
     });
+    mac?.completed(req,data);
     process.stdout.write(
       JSON.stringify({ jsonrpc: "2.0", id: req.id, result: data }) + "\n",
     );

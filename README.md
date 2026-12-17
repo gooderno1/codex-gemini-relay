@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.9.1`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `1.0.0`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -18,21 +18,21 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 ## 安装
 
-**首次安装后还需启用三项 Hooks，才能自动接待普通消息。** 在 Codex 选择 **文件 → 新建窗口**，然后打开 **设置 → Hooks**，逐项审阅并启用 agy 的三项 Hook。回到目标聊天询问三项 agy Hooks 是否都已就绪。三项就绪后发送 `/agy`，再发一句普通消息确认由 agy 回复。
+**首次安装或从旧版升级到 1.0.0 后，需要审阅三项 Hooks，才能自动接待普通消息。** 主插件和「agy 接待 Hooks」均升级到 1.0.0。在 Codex 选择 **文件 → 新建窗口**，然后打开 **设置 → Hooks**，逐项审阅并启用 agy 的三项 Hook。回到目标聊天询问三项 agy Hooks 是否都已就绪。三项就绪后发送 `/agy`，再发一句普通消息确认由 agy 回复。
 
 ### 🤖 让 AI 自主安装
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前账户安装 Codex Gemini Relay 0.9.1。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
+> 帮我在当前账户安装 Codex Gemini Relay 1.0.0。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.9.1 版本说明](docs/RELEASE-0.9.1.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[1.0.0 版本说明](docs/RELEASE-1.0.0.md)
 
 ### 在 macOS 终端或 Windows PowerShell 安装
 
 需要 Git、带内置 SQLite 的 Node.js（推荐 24 LTS，也支持 22.x 从 22.13 起及 23.4 以上版本）、Codex 桌面端，以及 Codex 和 Antigravity 两个 CLI。分别登录两端的个人订阅。要用 Gemini 沟通，在 agy 中选择 Gemini，并保持超额 credits 关闭。安装和更新无需 npm。插件沿用 CLI 的模型选择，当前桌面控件和智能体指令使用中文。
 
-在仓库根目录运行 `node scripts/install.mjs --check` 体检，再运行 `node scripts/install.mjs` 安装。脚本成功后直接看第 2 步。手动安装从第 1 步开始。
+在仓库根目录运行 `node scripts/install.mjs --check` 体检，再运行 `node scripts/install.mjs` 安装。脚本成功后直接看第 2 步。手动安装从第 1 步开始。第 1 步只安装通用入口，Mac 看板还需运行 `node scripts/install-mac.mjs install`。
 
 1. 在仓库根目录打开终端，运行：
 
@@ -46,16 +46,30 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 2. 在 Codex 选择 **文件 → 新建窗口**，选回聊天。打开 **设置 → Hooks**，逐项审阅并启用 agy 的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。
 3. 在输入框输入 `/agy`，出现候选时选 `prompts:agy`，写上任务后发送。安装标识保留为 `agy@codex-agy-local`。
 
-### Mac 使用方式
+### Mac 看板
 
-- 在终端运行 `node scripts/install.mjs --check` 确认 Node 和 SQLite 可用。若终端安装成功、桌面却报找不到 `node`，完全退出 Codex，从同一终端运行 `/Applications/Codex.app/Contents/MacOS/Codex` 再查 Hooks。
-- 在聊天中用 `/agy` 开启接待，用 `/agyoff` 退出。需要看额度时，在聊天中请助手「查看 agy 和 Codex 额度」，也可以运行 `npm run quota:panel`，在浏览器打开终端打印的本机地址。按 Ctrl+C 关闭面板。
-- Mac 上默认由 Codex 在当前聊天执行文件操作，agy 验收。指定「这次请 agy 亲自做」时，受限聊天中的 agy 只能使用已有聊天资料。跟随窗口的浮动卡、卡片开关和登录自启动目前仅在 Windows 提供。
-- 更新用 `npm run update:agy`。卸载时先发送 `/agyoff`，然后依次运行 `codex plugin remove agy-hooks@codex-agy-local`、`codex plugin remove agy@codex-agy-local` 和 `codex plugin marketplace remove codex-agy-local`。Mac 聊天状态保存在 `~/.local/state/codex-agy/state.sqlite`。
+原生看板需要 **macOS 13 或更高版本**，以及 Apple 命令行工具或 Xcode。首次缺少编译器时，可先用命令行和网页额度面板。运行 `xcode-select --install` 并完成安装后，重新运行 `node scripts/install.mjs`。安装器在本机编译当前架构的应用和文件助手。复查时，`mac-board` 应为 `ready`。
+
+1. 新建 Codex 窗口加载插件，看板随插件启动。也可在原安装目录运行 `node scripts/install-mac.mjs start`，或双击 `~/.codex/codex-agy-mac/Codex Gemini Relay.app`。自定义 `CODEX_HOME` 时，用该目录替换 `~/.codex`。
+2. 点菜单栏的双环图标查看 agy 和 Codex 订阅额度，右键可检查更新或打开窗口设置。看板显示时约每两分钟刷新一次。可选独立窗口、置顶、记住位置或吸附到 Codex。吸附需要窗口足够宽且右侧没有展开的面板。
+3. 额度和更新无需辅助功能权限。若要识别聊天和吸附，在 **系统设置 → 隐私与安全性 → 辅助功能** 中为 Codex Gemini Relay 授权。请只保留一个 Codex 窗口并让目标聊天处于前台。看板核对窗口、标题和本地聊天记录，只有能唯一确认聊天或新草稿时才提供可操作的开关。多窗口、同名或无法核实时，在原聊天用 `/agy`、`/agy 任务` 或 `/agyoff`。
+4. 默认随 Codex 启停。点「退出组件」后，本次宿主运行期间不会自动重开，手动 `start` 可恢复。在「窗口设置」中选「登录后常驻」并保存，下次登录 macOS 时将启动菜单栏组件。也可用 `node scripts/install-mac.mjs login-on` 或 `login-off` 切换。
+5. 运行 `node scripts/install-mac.mjs status` 核对磁盘版本 `version` 与当前进程版本 `loadedVersion`。更新后若仍运行旧版，点「重新启动看板」或运行 `node scripts/install-mac.mjs restart`。若暂时无法打开看板，运行 `node scripts/quota-panel.mjs` 并打开输出的本机地址，按 Ctrl+C 关闭。
+
+**卸载 Mac 版本**时，先在已接待的聊天发送 `/agyoff`。从原安装目录依次运行以下命令。聊天记录与偏好设置会保留。
+
+```sh
+node scripts/install-mac.mjs uninstall
+codex plugin remove agy-hooks@codex-agy-local
+codex plugin remove agy@codex-agy-local
+codex plugin marketplace remove codex-agy-local
+```
 
 ## 更新已安装的插件
 
-**0.9.1 支持用自然语言指定本轮执行者。** 直接告诉 agy 这次由谁操作即可。agy 按整条消息判断意图，插件核对消息归属和操作权限。若无法切换，回执会说明原因和已有操作。配套 Hooks 保持 0.8.2，已审阅的三项无需重新确认。[本版说明](docs/RELEASE-0.9.1.md)
+**1.0.0 增加 Mac 菜单栏看板、聊天开关和受限文件操作。** 在看板点「更新」检查正式版，确认版本后点「安装」。更新完成后在 Codex 选择「文件 → 新建窗口」，到「设置 → Hooks」重新审阅本次更新的三项。三项已就绪时无需重复操作。[本版说明](docs/RELEASE-1.0.0.md)
+
+**0.9.1 支持用自然语言指定本轮执行者。** 直接告诉 agy 这次由谁操作即可。agy 按整条消息判断意图，插件核对消息归属和操作权限。若无法切换，回执会说明原因和已有操作。[本版说明](docs/RELEASE-0.9.1.md)
 
 **0.9.0 优先避免图片超限，恢复时保护已经执行的操作。** 插件按会话去重，历史图片按需读取，多图放不下时分批核验。若 agy 仍报告超限，仅在尚未使用工具或请求权限等安全条件下换会话恢复一次。有操作记录时先核对结果。在聊天内打开「订阅额度 → 查看本聊天最近回执」，可复制原文或脱敏诊断。[本版说明](docs/RELEASE-0.9.0.md)
 
@@ -95,7 +109,7 @@ if ($LASTEXITCODE -eq 0) { node scripts/update.mjs }
 | 「agy 全量执行」 | 从下一轮起由 agy 执行和验收。关闭后恢复 Codex 执行。也可以只在一条任务里说「这次请 agy 亲自做」。 |
 | 卡片标题的 `?` 和下方的 Hooks 状态条 | 问号展开或收起说明。待处理时点状态条看逐项结果和步骤，收起后复查。就绪时点状态条可刷新，未核验时可重试。 |
 
-**新建聊天时**，Windows 额度卡识别出当前草稿后就会显示「首条起由 agy 接待」和「agy 全量执行」。打开接待后直接输入第一条消息，发出前可以取消。选择只跟随该草稿，首条消息提交后绑定到对应的本地聊天。已选项目会提前核验 Hooks，未选项目时在提交时核验。三项 Hooks 就绪后，已开启接待的聊天才能自动转交普通消息。若多个窗口或同名项目导致草稿无法确认，可以直接用 `/agy 任务`。
+**新建聊天时**，额度卡识别出当前草稿后就会显示「首条起由 agy 接待」和「agy 全量执行」。打开接待后直接输入第一条消息，发出前可以取消。选择只跟随该草稿，首条消息提交后绑定到对应的本地聊天。已选项目会提前核验 Hooks，未选项目时在提交时核验。三项 Hooks 就绪后，已开启接待的聊天才能自动转交普通消息。若多个窗口或同名项目导致草稿无法确认，可以直接用 `/agy 任务`。
 
 **多轮交办时**，确认已有最终正文后，插件不会要求 Codex 自动重发全文。正文与 agy 回执有实质差异时会提示核对。只有确认缺少最终消息，才会尝试从缓存补取一次。用户再次提问会正常收到回复。
 
@@ -103,7 +117,7 @@ if ($LASTEXITCODE -eq 0) { node scripts/update.mjs }
 
 开启接待后，本轮任务、**当前聊天**可导出的历史（包括开启前已有的消息），以及支持的原图，会发给已登录的 Antigravity 会话。插件也会读取适用的项目指令和支持的工具记录。验收时 agy 还会收到执行结果和相关工具记录。希望限定分享范围时，可以从空聊天开始。插件在本机运行，两家服务仍会处理经各自客户端提交的请求。
 
-Windows 上的聊天开关、会话对应关系和回执保存在 `%LOCALAPPDATA%\codex-agy\state.sqlite`。退出接待会停止后续自动转交，已有记录保留在磁盘上。工具沿用当前聊天的权限和审批决定。Windows 受限环境中，agy 的专用文件接口每次处理一个不超过 256 KiB 的 UTF-8 文本文件，只读环境仅可读取。
+聊天开关、会话对应关系和回执默认保存在 Mac 的 `~/.local/state/codex-agy/state.sqlite` 或 Windows 的 `%LOCALAPPDATA%\codex-agy\state.sqlite`。退出接待会停止后续自动转交，已有记录保留在磁盘上。工具沿用当前聊天的权限和审批决定。在支持的 macOS 和 Windows 受限聊天中，agy 的专用文件接口每次处理一个不超过 256 KiB 的 UTF-8 文本文件，只读环境仅可读取。
 
 ## Windows 托盘、额度卡与卸载
 
