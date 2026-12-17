@@ -1,17 +1,23 @@
+import {realpathSync} from "node:fs";
 import {lstat,readFile} from "node:fs/promises";
 import {homedir} from "node:os";
 import {fileURLToPath,pathToFileURL} from "node:url";
 import path from "node:path";
 import {packageDigest,packageFiles,compatibleCatalog} from "../lib/worker-route.mjs";
 import {compareVersions} from "../lib/version.mjs";
-import {macPath} from "../lib/mac-scoped.mjs";
 
 // An open transport retains its original tool list. Switch only on a quiet
 // request boundary, to a verified runtime in this exact Codex installation.
 export function macRuntime(entry,initial,fallback,home=process.env.CODEX_HOME || path.join(homedir(),".codex")) {
-  const cache=path.join(home,"plugins/cache/codex-agy-local/agy");
-  const directory=path.join(home,"codex-agy-mac");
-  if (path.relative(macPath(fileURLToPath(entry)),macPath(path.join(cache,initial,"server.mjs")))) return null;
+  // Node resolves the main module to its physical path. Resolve only the
+  // profile root, then pin that root even if its alias is later repointed.
+  let root;
+  try { root=realpathSync.native(home); } catch { return null; }
+  const suffix=path.join("plugins/cache/codex-agy-local/agy",initial,"server.mjs");
+  const source=fileURLToPath(entry);
+  if (![root,home].some(base=>!path.relative(source,path.join(base,suffix)))) return null;
+  const cache=path.join(root,"plugins/cache/codex-agy-local/agy");
+  const directory=path.join(root,"codex-agy-mac");
   let current=fallback, version=initial, lastDigest, loading;
   async function load() {
     try {
