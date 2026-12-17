@@ -1,0 +1,36 @@
+name: Publish verified v1.0.2
+on:
+  push:
+    branches:
+      - codex/publish-v1.0.2
+permissions: {}
+jobs:
+  publish:
+    if: github.event.created && github.repository == 'gooderno1/codex-gemini-relay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 27
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify main and both Mac builds, then publish this exact commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: gooderno1/codex-gemini-relay
+          TARGET: 20045196d96988803a32c46af821a8bbdd5463f4
+          RUN: "50129267395"
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GH_REPO"
+          for attempt in {1..50}; do
+            state="$(gh api "$api/actions/runs/$RUN" --jq '.status')"
+            if [ "$state" = "completed" ]; then break; fi
+            sleep 30
+          done
+          test "$(gh api "$api/git/ref/heads/main" --jq '.object.sha')" = "$TARGET"
+          gh api "$api/actions/runs/$RUN" | jq -e --arg target "$TARGET" '.head_branch == "main" and .head_sha == $target and .conclusion == "success"' >/dev/null
+          gh api "$api/contents/docs/RELEASE-1.0.2.md?ref=$TARGET" --jq '.content' | base64 -d > "$RUNNER_TEMP/notes.md"
+          grep -Fq '# Codex Gemini Relay v1.0.2' "$RUNNER_TEMP/notes.md"
+          gh release create v1.0.2 --target "$TARGET" --title "v1.0.2 · 改进 Mac 看板拖动跟随和窗口识别" --notes-file "$RUNNER_TEMP/notes.md"
+          test "$(gh api "$api/git/ref/tags/v1.0.2" --jq '.object.sha')" = "$TARGET"
