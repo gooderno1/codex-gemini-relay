@@ -1,0 +1,37 @@
+name: Publish verified v1.0.0
+on:
+  push:
+    branches:
+      - codex/publish-v1.0.0
+permissions: {}
+jobs:
+  publish:
+    if: github.event.created && github.repository == 'gooderno1/codex-gemini-relay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 27
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify main and both Mac builds, then publish this exact commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: gooderno1/codex-gemini-relay
+          TARGET: ba397a68f886ed88c72083d1bc079b494a3462a9
+          RUN: "50108644992"
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GH_REPO"
+          for attempt in {1..50}; do
+            state="$(gh api "$api/actions/runs/$RUN" --jq '.status')"
+            if [ "$state" = "completed" ]; then break; fi
+            sleep 30
+          done
+          test "$(gh api "$api/git/ref/heads/main" --jq '.object.sha')" = "$TARGET"
+          gh api "$api/actions/runs/$RUN" | jq -e --arg target "$TARGET" '.head_sha == $target and .conclusion == "success"' >/dev/null
+          gh api "$api/contents/docs/RELEASE-1.0.0.md?ref=$TARGET" --jq '.content' | base64 -d > "$RUNNER_TEMP/notes.md"
+          grep -Fq '# Codex Gemini Relay v1.0.0' "$RUNNER_TEMP/notes.md"
+          sed -i -E "s@\\]\\((VERIFICATION-MACOS-1.0.0.md|AI_INSTALL.zh-CN.md)\\)@](https://github.com/$GH_REPO/blob/v1.0.0/docs/\\1)@g" "$RUNNER_TEMP/notes.md"
+          gh release create v1.0.0 --target "$TARGET" --title "v1.0.0 · Mac 菜单栏看板与原生执行" --notes-file "$RUNNER_TEMP/notes.md"
+          test "$(gh api "$api/git/ref/tags/v1.0.0" --jq '.object.sha')" = "$TARGET"
