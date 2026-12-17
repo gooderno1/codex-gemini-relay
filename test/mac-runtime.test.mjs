@@ -44,12 +44,8 @@ test("Mac keeps the same transport during cache removal and loads both resources
     const env={...process.env,CODEX_HOME:alias,HOME:home,CODEX_AGY_DATA:path.join(home,"state"),CODEX_AGY_QUOTA_WORKER:"1"};
     const vars=["PLUGIN_ROOT","CODEX_THREAD_ID","CODEX_AGY_SESSION_ID"];
     for (const k of vars) delete env[k];
-    const previous=process.env;
-    let rpc;
-    try {
-      process.env=env;
-      rpc=new Rpc(process.execPath,[path.join(dir,"server.mjs")],home);
-    } finally { process.env=previous; }
+    // On Node 24.23, replacing process.env does not set a child's environment.
+    const rpc=new Rpc(process.execPath,[path.join(dir,"server.mjs")],home,{env});
     t.after(()=>rpc.close());
     const hello=await rpc.request("initialize",{clientInfo:{name:"test-mac"}});
     assert.equal(hello.serverInfo.version,version);
