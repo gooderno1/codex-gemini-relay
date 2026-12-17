@@ -23,7 +23,9 @@ async function preview(image, signal) {
   // incompatible images and unavailable system decoders leave the normal replay path intact.
   const bytes = await new Promise(resolve => {
     const child = execFile(tool.exe, tool.args,
-      {cwd:tool.cwd,windowsHide:true,encoding:"buffer",timeout:tool.exe==="/usr/bin/swift" ? 30000 : 8000,maxBuffer:2*MiB,signal},
+      // A checkout's first Swift invocation can build the SDK module cache.
+      // Allow the same cold start as scoped text. Installed helpers stay fast.
+      {cwd:tool.cwd,windowsHide:true,encoding:"buffer",timeout:tool.exe==="/usr/bin/swift" ? 90000 : 8000,maxBuffer:2*MiB,signal},
       (error, output) => resolve(error ? null : output));
     child.stdin?.on("error",()=>{}).end(source);
   }).catch(()=>null);
