@@ -42,6 +42,12 @@ private struct Checks: View {
 
 struct Dashboard: View {
     @ObservedObject var model:Board
+    // A narrow dock defaults to a summary without changing the independent
+    // window's saved preference. Both views remain accessible at any width.
+    // Standalone Command Line Tools can omit the @State macro plug-in.
+    private typealias DockPreference = SwiftUI.State<Bool?>
+    @DockPreference private var dockSummary: Bool? = nil
+    private var attached: Bool { model.placement.isAttached }
     private var mode:JSON { model.mode }
     private var ready:Bool { mode.string("hookState") == "ready" }
     private var pending:Bool { mode.flag("active") && !ready }
@@ -93,9 +99,9 @@ struct Dashboard: View {
                     Circle().fill(ready ? Color.green : Color.orange).frame(width:7,height:7)
                     Text(label).fontWeight(.medium).multilineTextAlignment(.leading)
                     Spacer(minLength:0)
-                    if mode.flag("available") { Text(ready ? "当前项目" : "查看步骤").foregroundColor(.secondary) }
+                    if mode.flag("available") && !attached { Text(ready ? "当前项目" : "查看步骤").foregroundColor(.secondary) }
                     Image(systemName:model.hooksOpen ? "chevron.up":"chevron.down").foregroundColor(.secondary)
-                }.font(.system(size:12)).frame(minHeight:35).contentShape(Rectangle())
+                }.font(.system(size:attached ? 11.5 : 12)).frame(minHeight:attached ? 23 : 35).contentShape(Rectangle())
             }.buttonStyle(.plain).help("查看三项 Hooks 并重新核验")
             if model.hooksOpen {
                 Checks(rows:mode.rows("checks"))
@@ -115,10 +121,10 @@ struct Dashboard: View {
                 switchRow(pending && mode.flag("fullExecution") ? "全量执行 · 待生效" : "agy 全量执行",
                           "fullExecution","fullExecution")
             }
-            Text(model.changing ? "正在核对当前聊天…" : next).font(.system(size:12)).foregroundColor(.secondary)
-                .fixedSize(horizontal:false,vertical:true).padding(.bottom,10)
+            Text(model.changing ? "正在核对当前聊天…" : next).font(.system(size:attached ? 11 : 12)).foregroundColor(.secondary)
+                .fixedSize(horizontal:false,vertical:true).padding(.bottom,attached ? 5 : 10)
         }.toggleStyle(.switch).controlSize(.small).disabled(model.changing)
-        .padding(.horizontal,11).background(inset,in:RoundedRectangle(cornerRadius:11))
+        .padding(.horizontal,attached ? 7 : 11).background(inset,in:RoundedRectangle(cornerRadius:attached ? 8 : 11))
     }
 
     private func switchRow(_ name:String,_ field:String,_ control:String) -> some View {
@@ -127,7 +133,7 @@ struct Dashboard: View {
             Spacer(minLength:4)
             Toggle(name,isOn:Binding(get:{ mode.flag(field) },set:{ _ in model.action(control) }))
                 .labelsHidden().accessibilityLabel(name).disabled(!model.canChange)
-        }.frame(minHeight:36)
+        }.frame(minHeight:attached ? 24 : 36)
     }
     private func line(_ name:String,_ reset:String,_ value:String,_ color:Color,_ small:Bool = false) -> some View {
         HStack(spacing:4) {
@@ -169,6 +175,122 @@ struct Dashboard: View {
         }.background(inset).clipShape(RoundedRectangle(cornerRadius:11))
     }
 
+    private func dockHeader(_ width:CGFloat) -> some View {
+        HStack(spacing:4) {
+            if width >= 276 { Mark() }
+            Text("订阅额度").font(.system(size:13,weight:.semibold))
+            Spacer(minLength:0)
+            Menu("吸附") {
+                Button("独立窗口") { model.setDisplay(false) }
+                if width < 238 {
+                    Button("使用帮助") { model.open(.help) }
+                    Button("窗口设置") { model.open(.settings) }
+                }
+            }.menuStyle(.borderlessButton).fixedSize().help("切换显示方式")
+            Button("更新") { model.open(.update) }.buttonStyle(.plain).foregroundColor(blue)
+                .padding(.horizontal,5).padding(.vertical,3)
+                .background(blue.opacity(0.1),in:RoundedRectangle(cornerRadius:5)).help("检查插件更新")
+            if width >= 238 {
+                icon("questionmark.circle","使用帮助") { model.open(.help) }
+                icon("gearshape","窗口设置") { model.open(.settings) }
+            }
+        }.controlSize(.small).frame(minHeight:23)
+    }
+
+    private func dockRefresh(_ width:CGFloat, summary:Bool) -> some View {
+        HStack(spacing:4) {
+            Text(model.checked.map { QuotaGroup.local($0,"HH:mm") } ?? "尚未刷新")
+                .monospacedDigit().foregroundColor(.secondary).help("上次刷新时间，每两分钟自动刷新")
+            Button { model.refresh() } label: {
+                HStack(spacing:3) {
+                    Image(systemName:"arrow.clockwise")
+                    Text(model.fetching ? "刷新中" : "刷新")
+                }
+            }.disabled(model.fetching).accessibilityLabel("刷新额度")
+            Spacer(minLength:0)
+            Button(summary ? (width < 238 ? "明细" : "全部额度窗口") : (width < 238 ? "摘要" : "最低剩余")) {
+                dockSummary = !summary
+            }.accessibilityLabel(summary ? "全部额度窗口" : "查看最低剩余")
+        }.buttonStyle(.link).font(.system(size:11.5)).frame(minHeight:19)
+    }
+
+    private func dockRow(_ row:QuotaRow, _ now:Date, color:Color, summary:Bool) -> some View {
+        let reset = row.next(now)
+        return ViewThatFits(in:.horizontal) {
+            HStack(spacing:4) {
+                Text(row.label).fixedSize()
+                Spacer(minLength:0)
+                Text(reset).foregroundColor(.secondary).frame(width:76,alignment:.leading)
+                if !summary { Text(row.percent).foregroundColor(color).fontWeight(.semibold).frame(width:36,alignment:.trailing) }
+            }
+            VStack(alignment:.leading,spacing:1) {
+                HStack(spacing:3) {
+                    Text(row.label).fixedSize(horizontal:false,vertical:true)
+                    Spacer(minLength:0)
+                    if !summary { Text(row.percent).fontWeight(.semibold).foregroundColor(color).fixedSize() }
+                }
+                Text("下次重置 " + reset).foregroundColor(.secondary)
+            }.padding(.vertical,2)
+        }.monospacedDigit().frame(maxWidth:.infinity,minHeight:22,alignment:.leading)
+            .padding(.horizontal,6).accessibilityElement(children:.combine)
+    }
+
+    private func dockQuotas(_ now:Date, summary:Bool, width:CGFloat) -> some View {
+        VStack(spacing:0) {
+            if !summary && width >= 250 {
+                HStack(spacing:4) {
+                    Text("额度窗口")
+                    Spacer(minLength:0)
+                    Text("重置时间").frame(width:76,alignment:.leading)
+                    Text("剩余").frame(width:36,alignment:.trailing)
+                }.foregroundColor(.secondary).padding(.horizontal,6).frame(minHeight:20)
+            }
+            ForEach(model.groups) { group in
+                let color = group.id == "agy" ? blue : teal
+                let lowest = group.lowest
+                let resets = group.manual.map { "\($0) 次" } ?? "—"
+                HStack(spacing:3) {
+                    Text(group.id).fontWeight(.semibold)
+                    if summary { Text("最低 " + (lowest?.percent ?? "—")).fontWeight(.semibold) }
+                    Spacer(minLength:0)
+                    Text((width < 238 ? "手动 " : "手动重置 ") + resets)
+                        .font(.system(size:11)).accessibilityLabel("手动重置余次 " + resets)
+                        .help("可手动重置的剩余次数，横线表示未提供")
+                }.foregroundColor(color).padding(.horizontal,6).frame(minHeight:22).background(color.opacity(0.10))
+                if summary, let lowest {
+                    dockRow(lowest,now,color:color,summary:true)
+                } else {
+                    ForEach(group.rows) { row in
+                        if row.id > 0 { Divider() }
+                        if row.value == nil && group.rows.count == 1 && row.reset == nil {
+                            Text(row.label).fixedSize(horizontal:false,vertical:true)
+                                .frame(maxWidth:.infinity,alignment:.leading).padding(6)
+                        } else { dockRow(row,now,color:color,summary:false) }
+                    }
+                }
+            }
+            if model.groups.isEmpty {
+                Text(model.fetching ? "正在读取订阅额度…" : "暂无额度数据").foregroundColor(.secondary).padding(10)
+            }
+        }.background(inset).clipShape(RoundedRectangle(cornerRadius:8))
+    }
+
+    private func dockMain(_ width:CGFloat) -> some View {
+        let summary = dockSummary ?? (width < 250)
+        return VStack(spacing:5) {
+            dockHeader(width)
+            chat
+            dockRefresh(width,summary:summary)
+            if !model.quotaError.isEmpty { Text(model.quotaError).foregroundColor(.orange) }
+            TimelineView(.periodic(from:.now,by:30)) { timeline in
+                dockQuotas(timeline.date,summary:summary,width:width)
+            }
+            if width >= 250 {
+                Text("本地时间 · 每 2 分钟自动刷新").font(.system(size:11)).foregroundColor(.secondary)
+            }
+        }.font(.system(size:11.5))
+    }
+
     private func main(_ width:CGFloat) -> some View {
         let compact = model.prefs.compact || width < 310
         return VStack(spacing:9) {
@@ -201,7 +323,8 @@ struct Dashboard: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
-                    if model.page == .main { main(geometry.size.width) }
+                    if model.page == .main && attached { dockMain(geometry.size.width) }
+                    else if model.page == .main { main(geometry.size.width) }
                     else {
                         HStack {
                             Button { model.open(.main) } label:{ Label("订阅额度",systemImage:"chevron.left") }
@@ -216,7 +339,7 @@ struct Dashboard: View {
                         }
                     }
                     if !model.notice.isEmpty { Text(model.notice).foregroundColor(.orange).font(.caption) }
-                }.padding(13).frame(maxWidth:.infinity,alignment:.leading)
+                }.padding(attached && model.page == .main ? 7 : 13).frame(maxWidth:.infinity,alignment:.leading)
             }
         }.background(Color(nsColor:.windowBackgroundColor))
     }

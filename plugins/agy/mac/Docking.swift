@@ -1,5 +1,45 @@
 import AppKit
 
+// AX and the host's right-hand card use top-left coordinates. Store the
+// trailing inset so a window drag does not depend on a stale screen origin.
+struct DockRail: Equatable {
+    let inset:CGFloat
+    let bottom:CGFloat
+    let width:CGFloat
+
+    init?(card:CGRect, window:CGRect) {
+        guard window.width > 0, window.height > 0,
+              card.width >= 100, card.width <= window.width * 0.48, card.height >= 28,
+              card.minX >= window.midX, card.maxX <= window.maxX,
+              card.maxX >= window.maxX-48, card.minY >= window.minY,
+              card.minY < window.minY + min(270,window.height*0.55) else { return nil }
+        inset = (window.maxX-card.maxX).rounded(.up)
+        bottom = (card.maxY-window.minY).rounded(.up)
+        width = card.width.rounded(.down)
+    }
+
+    // The inner group encloses all sections. Its immediate parent includes
+    // the trailing gutter. A single section's header is never the anchor.
+    static func locate(path:[CGRect], window:CGRect) -> DockRail? {
+        for (parent,card) in zip(path,path.dropFirst()).reversed() {
+            guard abs(parent.minX-card.minX) <= 2, abs(parent.minY-card.minY) <= 2,
+                  abs(parent.maxY-card.maxY) <= 2, (2...30).contains(parent.maxX-card.maxX),
+                  let rail = DockRail(card:card,window:window) else { continue }
+            return rail
+        }
+        return nil
+    }
+
+    func position(in window:CGRect) -> CGRect? {
+        let available = (window.height-bottom-12-8).rounded(.down)
+        guard width >= 188, available >= 260, window.width-inset-width >= 540 else { return nil }
+        let narrow = width < 260 || available < 345
+        let h = min(available,narrow ? 300 : 390)
+        let w = narrow ? 188 : width
+        return CGRect(x:window.maxX-inset-w,y:window.maxY-bottom-12-h,width:w,height:h)
+    }
+}
+
 // The saved preference requests docking. A missing window or a blocked right
 // edge only affects this sample. A chat write token never controls positioning.
 enum Docking: Equatable {
@@ -46,9 +86,6 @@ enum Docking: Equatable {
         guard h["macWindowCount"] as? Int == 1 else {
             return blocked("请只保留一个 Codex 窗口，看板会自动吸附。")
         }
-        guard width >= 1060, height > 470 else {
-            return blocked("请放大 Codex 窗口至至少 1060 × 471 点，看板会自动吸附。")
-        }
         guard h.flag("canDock") else {
             switch h.string("dockBlocker") {
             case "content": return blocked("聊天区域空间不足，请拉宽窗口或收起左侧栏。")
@@ -58,9 +95,12 @@ enum Docking: Equatable {
             default: return blocked("正在确认聊天区域，确认后会自动吸附。")
             }
         }
-        let w = min(380,max(278,(width-760)*0.72)).rounded()
-        let hgt = min(560,height-165)
-        let rect = CGRect(x:x+width-w-13,y:y+height-80-hgt,width:w,height:hgt)
+        guard let rail = h["dockRail"] as? DockRail else {
+            return blocked("未找到右侧来源、更改或输出卡片，显示后会自动吸附。")
+        }
+        guard let rect = rail.position(in:CGRect(x:x,y:y,width:width,height:height)) else {
+            return blocked("右侧卡片下方空间不足，请收起部分内容或放大窗口。")
+        }
         guard screens.contains(where:{ $0.contains(rect) }) else {
             return blocked("将 Codex 窗口右侧移回屏幕可见区域后会自动吸附。")
         }

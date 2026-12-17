@@ -116,7 +116,7 @@ final class Board: ObservableObject {
     // resize should not make a click stale. Recheck again in the write handshake.
     static func identity(_ header:JSON?) -> Data? {
         guard let header else { return nil }
-        let fields = header.filter { !["x","y","width","height","canDock","dockBlocker","epoch"].contains($0.key) }
+        let fields = header.filter { !["x","y","width","height","canDock","dockBlocker","dockRail","epoch"].contains($0.key) }
         return try? JSONSerialization.data(withJSONObject:fields,options:.sortedKeys)
     }
     func invalidate() {
@@ -146,7 +146,7 @@ final class Board: ObservableObject {
         inspecting = true; lastInspect = Date()
         let stamp = epoch
         h["epoch"] = stamp
-        let payload = h.filter { $0.key != "windowTitle" && $0.key != "dockBlocker" }
+        let payload = h.filter { !["windowTitle","dockBlocker","dockRail"].contains($0.key) }
         var request: JSON = ["header":payload,"kind":"mode","control":control]
         if let prior { request["prior"] = prior }
         if let cache { request["cache"] = cache }

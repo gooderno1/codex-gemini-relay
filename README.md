@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `1.0.2`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `1.0.3`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -18,15 +18,15 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 ## 安装
 
-**主插件为 1.0.2，「agy 接待 Hooks」保持 1.0.0。** 从 1.0.0 或 1.0.1 更新主插件会保留已有的 Hooks 审阅结果。首次安装或从更早的 Hooks 升级时，在 Codex 选择 **文件 → 新建窗口**，打开 **设置 → Hooks**，逐项审阅并启用待确认项。在目标聊天核对三项 Hooks 均已就绪后发送 `/agy`，再发一句普通消息确认由 agy 回复。
+**主插件为 1.0.3，「agy 接待 Hooks」保持 1.0.0。** 已安装 1.0.0 版 Hooks 时，更新主插件会保留已有审阅结果。首次安装或从更早的 Hooks 升级时，在 Codex 选择 **文件 → 新建窗口**，打开 **设置 → Hooks**，逐项审阅并启用待确认项。在目标聊天核对三项 Hooks 均已就绪后发送 `/agy`，再发一句普通消息确认由 agy 回复。
 
 ### 🤖 让 AI 自主安装
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前账户安装 Codex Gemini Relay 1.0.2。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
+> 帮我在当前账户安装 Codex Gemini Relay 1.0.3。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[1.0.2 版本说明](docs/RELEASE-1.0.2.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[1.0.3 版本说明](docs/RELEASE-1.0.3.md)
 
 ### 在 macOS 终端或 Windows PowerShell 安装
 
@@ -51,7 +51,7 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 原生看板需要 **macOS 13 或更高版本**，以及 Apple 命令行工具或 Xcode。首次缺少编译器时，可先用命令行和网页额度面板。运行 `xcode-select --install` 并完成安装后，重新运行 `node scripts/install.mjs`。安装器在本机编译当前架构的应用和文件助手。复查时，`mac-board` 应为 `ready`。
 
 1. 新建 Codex 窗口加载插件，看板随插件启动。也可在原安装目录运行 `node scripts/install-mac.mjs start`，或双击 `~/.codex/codex-agy-mac/Codex Gemini Relay.app`。自定义 `CODEX_HOME` 时，用该目录替换 `~/.codex`。
-2. 点菜单栏的双环图标显示或收起看板，右键可检查更新或打开设置。显示时约每两分钟刷新一次。可选独立窗口、置顶、记住位置或吸附到 Codex。选择吸附后，请将聊天窗口放大到至少 1060 × 471 点，收起右侧栏和预览。打开时若显示「待吸附」，按提示恢复窗口条件后会自动吸附。再次唤出会沿用已保存的方式。
+2. 点菜单栏的双环图标显示或收起看板，右键可检查更新或打开设置。显示时约每两分钟刷新一次。可选独立窗口、置顶、记住位置或吸附到 Codex。选择「吸附在 Codex 内」后，看板会对齐聊天右侧的「来源」「更改」或「输出内容」卡片，在卡片下方留出 12 点间距。空间较窄时使用紧凑布局。若留白不足或无法确认安全位置，看板会让位。右键点菜单栏双环图标可查看原因。放大窗口或关闭遮挡的预览后，看板会自动重试。再次唤出会沿用已保存的方式。
 3. 额度和更新无需辅助功能权限。若要识别聊天和吸附，在 **系统设置 → 隐私与安全性 → 辅助功能** 中为 Codex Gemini Relay 授权。请只保留一个 Codex 窗口并让目标聊天处于前台。看板核对窗口、标题和本地聊天记录，只有能唯一确认聊天或新草稿时才提供可操作的开关。多窗口、同名或无法核实时，在原聊天用 `/agy`、`/agy 任务` 或 `/agyoff`。
 4. 默认随 Codex 启停。点「退出组件」后，本次宿主运行期间不会自动重开，手动 `start` 可恢复。在「窗口设置」中选「登录后常驻」并保存，下次登录 macOS 时将启动菜单栏组件。也可用 `node scripts/install-mac.mjs login-on` 或 `login-off` 切换。
 5. 运行 `node scripts/install-mac.mjs status` 核对磁盘版本 `version` 与当前进程版本 `loadedVersion`。更新后若仍运行旧版，点「重新启动看板」或运行 `node scripts/install-mac.mjs restart`。若暂时无法打开看板，运行 `node scripts/quota-panel.mjs` 并打开输出的本机地址，按 Ctrl+C 关闭。
@@ -66,6 +66,8 @@ codex plugin marketplace remove codex-agy-local
 ```
 
 ## 更新已安装的插件
+
+**1.0.3 调整了 Mac 看板的吸附位置。** 看板跟随聊天右侧的原生卡片，优先使用卡片下方的留白。空间较窄时切换到紧凑布局，放不下时让位。更新后点「重新启动看板」加载补丁。[本版说明](docs/RELEASE-1.0.3.md)
 
 **1.0.2 修复 Mac 看板在拖动 Codex 窗口时未及时跟随的问题。** 看板会重试注册窗口通知，并在暂停吸附时说明原因。此版本还提供实机验收工具。更新后点「重新启动看板」加载补丁。已就绪的 1.0.0 Hooks 无需重新审阅。[本版说明](docs/RELEASE-1.0.2.md)
 

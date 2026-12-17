@@ -19,8 +19,20 @@ test("Mac docking retries after reveal, blocked geometry and loss of focus", {
 import AppKit
 let screen = CGRect(x:0,y:0,width:1920,height:1080)
 let secondary = CGRect(x:-1600,y:100,width:1600,height:900)
+let host = CGRect(x:0,y:29,width:1440,height:903)
+let outer = CGRect(x:1132,y:83,width:308,height:316)
+let card = CGRect(x:1132,y:83,width:300,height:316)
+let heading = CGRect(x:1132,y:93,width:300,height:28)
+let rail = DockRail.locate(path:[host,outer,card,heading],window:host)!
+precondition(rail.inset == 8 && rail.bottom == 370 && rail.width == 300)
+precondition(DockRail.locate(path:[host,heading],window:host) == nil)
+precondition(DockRail.locate(path:[host,card,heading],window:host) == nil)
+precondition(DockRail.locate(path:[host,outer.offsetBy(dx:-360,dy:0),card.offsetBy(dx:-360,dy:0)],window:host) == nil)
+let mac = rail.position(in:CGRect(x:0,y:0,width:1440,height:903))!
+precondition(mac.minX == card.minX && mac.maxX == card.maxX)
+precondition(903-mac.maxY == card.maxY-host.minY+12 && mac.minY >= 8)
 let target:JSON = ["x":CGFloat(30),"y":CGFloat(50),"width":CGFloat(1400),"height":CGFloat(850),
-                   "pid":99,"canDock":true,"macWindowCount":1]
+                   "dockRail":rail,"pid":99,"canDock":true,"macWindowCount":1]
 var state = Docking.independent
 @discardableResult
 func sample(_ header:JSON?, reveal:Bool = false, trusted:Bool = true, dock:Bool = true) -> Docking {
@@ -32,7 +44,17 @@ func frame(_ placement:Docking) -> CGRect {
     return rect
 }
 let first = frame(sample(target,reveal:true))
-precondition(first.maxX == 30+1400-13 && first.maxY == 50+850-80)
+precondition(first.maxX == 30+1400-8 && first.maxY == 50+850-382)
+var changed = target
+changed["dockRail"] = DockRail(card:CGRect(x:1112,y:83,width:320,height:370),window:host)!
+let lower = frame(sample(changed))
+precondition(lower.maxX == first.maxX && lower.width == 320 && lower.maxY == first.maxY-54)
+changed.removeValue(forKey:"dockRail")
+precondition(sample(changed).isHidden)
+precondition(sample(target).isAttached)
+changed["dockRail"] = DockRail(card:CGRect(x:1132,y:83,width:300,height:628),window:host)!
+precondition(sample(changed).isHidden)
+precondition(sample(target).isAttached)
 for _ in 0..<4 { precondition(frame(sample(target,reveal:true)) == first) }
 var moved = target
 moved["x"] = CGFloat(125); moved["y"] = CGFloat(75)
@@ -40,10 +62,13 @@ let followed = frame(sample(moved))
 precondition(followed == first.offsetBy(dx:95,dy:25))
 moved["width"] = CGFloat(1100)
 let resized = frame(sample(moved))
-precondition(resized.width < first.width && resized.maxX == 125+1100-13)
+precondition(resized.width == first.width && resized.maxX == 125+1100-8)
+moved["height"] = CGFloat(693)
+let small = frame(sample(moved))
+precondition(small.width == 188 && small.maxX == resized.maxX && small.maxY == 75+693-382)
 moved["x"] = CGFloat(-1540); moved["y"] = CGFloat(110)
 precondition(secondary.contains(frame(sample(moved))))
-for unsupported in [["canDock":false],["macWindowCount":2],["width":CGFloat(1059)],
+for unsupported in [["canDock":false],["macWindowCount":2],["width":CGFloat(830)],
                     ["height":CGFloat(470)],["x":CGFloat(1800)]] as [JSON] {
     let blocked = target.merging(unsupported) { _, new in new }
     precondition(sample(blocked).isHidden && !state.hint.isEmpty)

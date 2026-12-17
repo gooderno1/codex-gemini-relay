@@ -188,14 +188,14 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else { goneAt = nil }
         guard showing && board.page == .main else { return }
         if board.wantsDock && followMovement() { return }
-        let header = ChatTarget.current()
+        let header = ChatTarget.current(measureDock:board.wantsDock)
         board.inspect(header)
         if board.wantsDock { position(header,reset:false,reveal:false) }
         if panel.isVisible { board.refresh(force:false) }
     }
     private func layout(reset:Bool, reveal:Bool = true) {
         guard showing else { return }
-        let header = board.page == .main ? ChatTarget.current() : nil
+        let header = board.page == .main ? ChatTarget.current(measureDock:board.wantsDock) : nil
         if board.page == .main { board.inspect(header) }
         position(header,reset:reset,reveal:reveal)
     }
@@ -222,6 +222,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .attached(let rect):
             if !previous.isAttached {
                 saveFrame?.cancel()
+                panel.minSize = NSSize(width:188,height:254)
                 panel.styleMask.remove(.resizable)
                 panel.level = .floating
             }
@@ -233,6 +234,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let restore = reset || previous.isAttached || previous.isHidden
         panel.level = board.prefs.pin ? .floating : .normal
+        panel.minSize = NSSize(width:274,height:254)
         panel.styleMask.insert(.resizable)
         if restore {
             let screen = bar.button?.window?.screen ?? NSScreen.main ?? NSScreen.screens.first

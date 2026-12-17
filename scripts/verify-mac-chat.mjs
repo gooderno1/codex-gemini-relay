@@ -141,7 +141,7 @@ for (x,y,expectedY) in [(-1770.0,100.0,180.0),(1550.0,400.0,-120.0),(90.0,-1000.
 print("verified")
 `);
   execFileSync("/usr/bin/xcrun",["swiftc","-warnings-as-errors","plugins/agy/mac/Relay.swift",
-    "plugins/agy/mac/ChatTarget.swift",main,"-o",binary],{cwd:root,timeout:120000});
+    "plugins/agy/mac/ChatTarget.swift","plugins/agy/mac/Docking.swift",main,"-o",binary],{cwd:root,timeout:120000});
   // Use an allowlist. In particular, do not inherit user state, NODE_OPTIONS,
   // model credentials, plugin paths, or an existing session ID.
   const env = {

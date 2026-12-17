@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 
-/// Reads only the active host window and its toolbar. The Node side verifies
+/// Reads the active window's toolbar and right-hand layout. The Node side verifies
 /// the displayed title against the local route before it issues a switch token.
 struct ChatTarget {
     private static let bundleID = "com.openai.codex"
@@ -48,6 +48,7 @@ struct ChatTarget {
         var tabsClosed = false
         var mainContent = false
         var mainFrame: CGRect?
+        var main: AXUIElement?
         var obscured = false
         var remaining = 110
     }
@@ -95,6 +96,7 @@ struct ChatTarget {
         }
         if subrole == "AXLandmarkMain" {
             header.mainFrame = header.mainContent ? nil : frame(element)
+            header.main = header.mainContent ? nil : element
             header.mainContent = true
             return
         }
@@ -157,7 +159,7 @@ struct ChatTarget {
         return appKitFrame(bounds,primaryHeight:CGDisplayBounds(CGMainDisplayID()).height)
     }
 
-    static func current() -> [String: Any]? {
+    static func current(measureDock:Bool = false) -> [String: Any]? {
         guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == bundleID,
               let launched = app.launchDate, isTrusted else { return nil }
         let pid = app.processIdentifier
@@ -176,6 +178,8 @@ struct ChatTarget {
         inspect(window, title: title, window: bounds, depth: 0, inBanner: false,
                 inToolbar: false, header: &header)
         let focusedInChat = unobstructedFocus(ax,in:window)
+        let rail = measureDock && count == 1 && header.tabsClosed && focusedInChat
+            ? header.main.flatMap { measureRail($0,window:bounds) } : nil
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               let current = attribute(ax, kAXFocusedWindowAttribute), CFEqual(current, window),
               text(window, kAXTitleAttribute) == title, !header.obscured,
@@ -194,7 +198,7 @@ struct ChatTarget {
         else if let main = header.mainFrame, abs(main.maxX-latest.maxX) > 8 { blocker = "edge" }
         else if !focusedInChat { blocker = "focus" }
         else { blocker = "" }
-        return [
+        var result: [String:Any] = [
             "macOS": true, "pid": Int(pid), "started": started, "hwnd": key,
             "epoch": key, "macWindowCount": count, "title": chat ? title : "",
             "titleButton": chat, "project": header.project, "newChat": draft,
@@ -202,5 +206,38 @@ struct ChatTarget {
             "x": rect.minX, "y": rect.minY,
             "width": rect.width, "height": rect.height
         ]
+        if let rail, latest == bounds, blocker.isEmpty { result["dockRail"] = rail }
+        return result
+    }
+
+    // Follow only containers that reach the outer edge of the chat. Match
+    // section buttons inside a card, never message values or editor text.
+    private static func measureRail(_ main:AXUIElement, window:CGRect) -> DockRail? {
+        let headings:Set<String> = ["来源","來源","更改","变更","變更","输出内容","輸出內容","Sources","Changes","Outputs"]
+        var budget = 72
+        func visit(_ node:AXUIElement, _ depth:Int, _ path:[CGRect]) -> DockRail? {
+            guard depth < 20, budget > 0 else {return nil}
+            budget -= 1
+            let role = text(node,kAXRoleAttribute)
+            let button = role == "AXButton" || role == "AXDisclosureTriangle"
+            guard button || ["AXGroup","AXSplitGroup","AXScrollArea","AXToolbar"].contains(role),
+                  let r = frame(node), r.intersects(window) else {return nil}
+            if button {
+                guard r.midX > window.midX, let rail = DockRail.locate(path:path,window:window),
+                      headings.contains(text(node,kAXDescriptionAttribute)) || headings.contains(text(node,kAXTitleAttribute))
+                else {return nil}
+                return rail
+            }
+            guard r.maxX >= window.maxX-64, r.width >= 100, r.minY <= window.minY+300 else {return nil}
+            // The host puts the rail after the transcript. Inside the rail,
+            // visit the topmost headings before any potentially long lists.
+            let items = children(node)
+            let candidates = r.minX >= window.midX ? Array(items.prefix(12)) : Array(items.suffix(12).reversed())
+            for child in candidates {
+                if let result = visit(child,depth+1,path+[r]) {return result}
+            }
+            return nil
+        }
+        return visit(main,0,[])
     }
 }

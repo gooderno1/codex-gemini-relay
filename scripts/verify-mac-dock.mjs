@@ -14,11 +14,11 @@ const mac = fileURLToPath(new URL("../plugins/agy/mac/",import.meta.url));
 const dir = realpathSync(mkdtempSync(path.join(tmpdir(),"relay-panel-")));
 try {
   const binary = path.join(dir,"verify");
-  const sources = ["Board","Dashboard","Desktop","Docking","DockWindowEvents","Relay"]
+  const sources = (live ? ["ChatTarget","Docking","Relay"] : ["Board","Dashboard","Desktop","Docking","DockWindowEvents","Relay"])
     .map(name=>path.join(mac,name+".swift"));
   const fixture = fileURLToPath(new URL("./verify-mac-dock.swift",import.meta.url));
   execFileSync("/usr/bin/xcrun",["swiftc","-swift-version","5","-warnings-as-errors",
-    ...sources,fixture,"-o",binary],{timeout:180000,stdio:"inherit"});
+    ...(live ? ["-D","LIVE_DOCK"] : []),...sources,fixture,"-o",binary],{timeout:180000,stdio:"inherit"});
   const status = live ? await boardCommand("status") : null;
   if (live && !status?.running) throw Error("Start the installed Mac board before using --live.");
   execFileSync(binary,live ? ["--live",String(status.pid)] : [],{

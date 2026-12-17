@@ -1,6 +1,6 @@
 {
   "name": "agy",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "发送 /agy 后在原聊天持续接待，发送 /agyoff 后恢复 Codex。支持 macOS 菜单栏与 Windows 托盘订阅额度看板。",
   "skills": "./skills/",
   "interface": {
