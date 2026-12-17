@@ -38,7 +38,8 @@ async function fixture(t, upgradeVersion = upgrade, fromVersion = current) {
   }
   const old = await snapshot(fromVersion);
   const target = await snapshot(upgradeVersion);
-  const catalog = structuredClone(stock);
+  const catalog = upgradeVersion.startsWith("1.1.") ? structuredClone(stock) :
+    JSON.parse(await readFile(new URL("./fixtures/catalog-1.0.4.json",import.meta.url),"utf8"));
   catalog.initialize.serverInfo.version = upgradeVersion;
   async function artifact(prefix, extension, bytes) {
     const file = path.join(runtime,prefix+"-"+digest(bytes)+extension);
@@ -93,6 +94,13 @@ test("0.9.x connections keep their original worker when the 1.0 installer replac
     assert.equal(await route(),undefined);
     assert.equal((await import(entry(old)+"?restart")).default,previous);
   }
+});
+
+test("only 1.1 workers can reach the relay catalog",async t=>{
+  const {route,target}=await fixture(t,"1.1.1","1.1.0");
+  assert.equal(await route(),entry(target));
+  assert.equal(await route({},"1.0.4"),undefined);
+  assert.equal(await route({},"0.9.1"),undefined);
 });
 
 test("1.0 workers load only newer stable 1.0 patches from the same verified profile", async t => {

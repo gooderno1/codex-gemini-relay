@@ -6,6 +6,12 @@ import { messageView, status, submit } from "./lib/submit.mjs";
 import { executionRule } from "./lib/workflow.mjs";
 import { startOverlay } from "./overlay/overlay.mjs";
 import { version } from "./lib/version.mjs";
+import { relaySubmit } from "./lib/kiro-flow.mjs";
+import { relayRule } from "./lib/kiro-commands.mjs";
+import { probeKiro } from "./lib/kiro.mjs";
+import { readModeRegistry, frontdeskMode } from "./lib/registry.mjs";
+import { kiroUsage, kiroMode } from "./lib/kiro-state.mjs";
+import { rootKey } from "./lib/history.mjs";
 import { hasLiveNativeCalls, beginNative, cancelAllNative, nativeTask, performNative, waitNative } from "./lib/native-dispatch.mjs";
 const uri = "ui://codex-agy/main.html",
   mime = "text/html;profile=mcp-app";
@@ -74,6 +80,18 @@ const tools = [
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
 ];
+const relayTools={
+  status:["查看接待方","只读查询本聊天接待方、版本、Hooks 与 Kiro 用量。refresh=true 时检查本机 Kiro 登录及可选模型，不发起推理。"],
+  open:["切换接待","仅处理当前聊天本条明确的 /kiro 或 /kiro off 等开关。"],
+  submit:["接单和后台作业","用户输入 /kiro、/kirooff、/crew 命令或本聊天持续由 Kiro 接待时直接调用。"+relayRule],
+  review:["交回原接待方验收","仅交回当前工作单的实际结果和脱敏证据。被拒绝或失败须传 blocked，不得重复执行。"],
+  perform:["核准一次受控操作","只按当前用户的实际授权，原样传回 ticket、action 与 decision。拒绝时用 stop。"],
+  quota:["查看各方用量","读取本机各方实际用量和来源，Kiro 任务点数不代表账户剩余额度。"]
+};
+for (const [key,[title,description]] of Object.entries(relayTools)) {
+  const template=tools.find(t=>t.name==="agy_"+key);
+  tools.push({...template,name:"relay_"+key,title,description});
+}
 function result(data, text) {
   return {
     content: [{ type: "text", text }],
@@ -96,7 +114,7 @@ async function dispatch(method, p, observe) {
           ? p.protocolVersion
           : "2025-11-25",
         capabilities: { tools: {}, resources: {} },
-        instructions: "单独 /agy 用 agy_open，附任务或已接待用 agy_submit，普通新回合先查 agy_status。询问安装后是否可用时，用 agy_status 的 refresh:true 复查，报告 hooks.status 和本聊天开关。三项就绪且普通消息收到 agy 回执后，才报告自动接待已实测。用户要求检查或更新本插件时，从 codex plugin marketplace list --json 找到 codex-agy-local 的 root，在该目录执行 node scripts/update.mjs --check --json；仅在用户要求更新时执行 node scripts/update.mjs --json。/agyoff 或 /agy off 退出。接待期间省略开场及进度播报。" + executionRule,
+        instructions: "当前输入是 /kiro、/kirooff、/crew 或当前聊天由 Kiro 接待时先调用 relay_submit，遵循工作单并只回复最终原文。单独 /agy 用 agy_open，附任务或已接待用 agy_submit，普通新回合先查 agy_status。询问安装后是否可用时，用 agy_status 的 refresh:true 复查，报告 hooks.status 和本聊天开关。三项就绪且普通消息收到 agy 回执后，才报告自动接待已实测。用户要求检查或更新本插件时，从 codex plugin marketplace list --json 找到 codex-agy-local 的 root，在该目录执行 node scripts/update.mjs --check --json；仅在用户要求更新时执行 node scripts/update.mjs --json。/agyoff 或 /agy off 退出。接待期间省略开场及进度播报。" + executionRule,
         serverInfo: { name: "codex-agy", version },
       };
     case "ping":
@@ -130,25 +148,47 @@ async function dispatch(method, p, observe) {
         ],
       };
     case "tools/call": {
+      const relay=p.name?.startsWith("relay_") && Object.hasOwn(relayTools,p.name.slice(6));
+      if (relay) p={...p,name:"agy_"+p.name.slice(6)};
       if (p.name === "agy_status" || p.name === "agy_open") {
         if (p.name === "agy_status") {
           const args = p.arguments || {};
           if (Object.keys(args).some(k => k !== "refresh") || ("refresh" in args && typeof args.refresh !== "boolean"))
             throw new Error("refresh must be a boolean");
           const state = {...await status(process.cwd(), p._meta, args.refresh), workerVersion:version};
+          if (relay) {
+            state.protocol=2;
+            state.provider ??= state.active ? "agy":"codex";
+            if (state.provider==="kiro") state.active=!!state.kiroActive;
+            const db=readModeRegistry();
+            try {
+              if (state.bound) {
+                const root=await rootKey(process.cwd()),thread=p._meta.threadId;
+                const kiro=kiroMode(db,root,thread),agy=frontdeskMode(db,root,thread);
+                state.usage=kiroUsage(db,root,thread);
+                state.selection=kiro.active ? {provider:"kiro",active:true,fullExecution:kiro.fullExecution,model:kiro.model} :
+                  {provider:agy.active ? "agy":"codex",active:agy.active,fullExecution:agy.fullExecution};
+              }
+            }
+            finally {db?.close();}
+            if (args.refresh) {
+              const {accountKey,...client}=await probeKiro();
+              state.kiro=client;
+            }
+          }
           if (args.refresh && state.bound)
             state.latestReceipt = await lookupReceipt(process.cwd(),p._meta).catch(()=>undefined);
           return result(state, JSON.stringify(state));
         }
         if (Object.keys(p.arguments || {}).length) throw new Error("This tool takes no arguments");
-        const view = await submit(process.cwd(), p._meta, true);
+        const view = (relay && await relaySubmit(process.cwd(),p._meta,{openOnly:true})) || await submit(process.cwd(), p._meta, true);
         return result(view, view.text);
       }
       if (p.name === "agy_submit") {
         if (Object.keys(p.arguments || {}).some(key => key !== "waitId")) throw new Error("未知接单参数。");
         const response = p.arguments && "waitId" in p.arguments
           ? await waitNative(p._meta,p.arguments.waitId,observe)
-          : await runFrontdesk(p._meta,null,observe);
+          : await runFrontdesk(p._meta,null,observe,relay);
         return result(response, response.text);
       }
       if (p.name === "agy_perform") {
@@ -160,12 +200,14 @@ async function dispatch(method, p, observe) {
         if (!p._meta?.threadId || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(review?.workId) ||
             typeof review.report !== "string" || !review.report.trim() || !["completed","blocked"].includes(review.outcome))
           throw new Error("验收需要当前聊天、有效的 workId、执行报告和执行状态。");
-        const response = await runFrontdesk(p._meta, review, observe);
+        const response = await runFrontdesk(p._meta, review, observe,relay);
         return result(response,response.text);
       }
       if (p.name === "agy_quota") {
-        if (!cache || Date.now() - cache.time > 12000) {
-          cache = { time: Date.now(), promise: quotas(process.cwd()) };
+        const thread=p._meta?.threadId || null;
+        const root=thread ? await rootKey(process.cwd()) : null;
+        if (!cache || cache.thread!==thread || cache.root!==root || Date.now() - cache.time > 12000) {
+          cache = { time: Date.now(), thread,root,promise: quotas(process.cwd(),root,thread) };
         }
         const q = await cache.promise;
         return result(
@@ -180,7 +222,8 @@ async function dispatch(method, p, observe) {
                     .map((b) => b.label + " " + (b.remaining ?? "—") + "%")
                     .join(", ")),
             )
-            .join("\n"),
+            .join("\n")+(q.kiro ? "\nKiro 本聊天 "+(q.kiro.credits ?? "未返回")+" 点"+(q.kiro.incomplete ? "（计量不完整）":"") : "")+
+              (relay ? "\nKiro 账户余额请查 https://app.kiro.dev/account/usage":""),
         );
       }
       if (p.name === "agy_message") {
@@ -189,7 +232,7 @@ async function dispatch(method, p, observe) {
           throw new Error("Invalid receipt");
         const found=await lookupReceipt(process.cwd(),p._meta,key).catch(()=>null);
         if (!found) throw new Error("Receipt unavailable");
-        return result({...messageView(found.row),diagnostic:found.diagnostic},found.row.answer);
+        return result({...messageView(found.row),provider:found.provider,usage:found.usage,diagnostic:found.diagnostic},found.row.answer);
       }
       throw new Error("Unknown tool");
     }
@@ -197,7 +240,7 @@ async function dispatch(method, p, observe) {
       throw Object.assign(new Error("Method not found"), { code: -32601 });
   }
 }
-async function runFrontdesk(meta, review, observe) {
+async function runFrontdesk(meta, review, observe, relay=false) {
   if (!meta?.threadId) return submit(process.cwd(), meta, false, review);
   const task = nativeTask(meta);
   if (task) {
@@ -207,7 +250,13 @@ async function runFrontdesk(meta, review, observe) {
     task.cancel();
     await task.done.promise;
   }
-  return beginNative(meta, (dispatch,signal,waits) => submit(process.cwd(),meta,false,review,dispatch,signal,waits), {observe});
+  return beginNative(meta, async (dispatch,signal,waits) => {
+    if (relay) {
+      const view=await relaySubmit(process.cwd(),meta,{dispatch,signal,review});
+      if (view) return view;
+    }
+    return submit(process.cwd(),meta,false,review,dispatch,signal,waits);
+  }, {observe,relay});
 }
 export {dispatch, hasLiveNativeCalls, cancelAllNative};
 export async function catalog() {

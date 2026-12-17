@@ -19,6 +19,7 @@ final class Board: ObservableObject {
     @Published var page = Page.main
     @Published var placement: Docking = .independent
     @Published var groups = [QuotaGroup]()
+    @Published var kiroCredits = ""
     @Published var checked: Date?
     @Published var fetching = false
     @Published var quotaError = ""
@@ -104,6 +105,7 @@ final class Board: ObservableObject {
             let next = result.rows("groups").map(QuotaGroup.init)
             if !next.isEmpty {
                 self.groups = next
+                self.kiroCredits = result.string("kiro")
                 self.checked = QuotaGroup.parse(result.string("checked"))
                 self.quotaError = ""
             } else {
@@ -127,7 +129,7 @@ final class Board: ObservableObject {
         }
     }
     func inspect(_ header:JSON?, control:String = "") {
-        let writing = control == "reception" || control == "fullExecution"
+        let writing = ["reception","fullExecution","kiro","kiroFull","kiroModels"].contains(control) || control.hasPrefix("kiroModel:")
         if writing && !canChange { return }
         guard let identity = Self.identity(header), var h = header else {
             invalidate()
@@ -169,6 +171,7 @@ final class Board: ObservableObject {
             self.prior = result["prior"] as? JSON
             self.cache = result["cache"] as? JSON
             if next.flag("stale") || (writing && !next.flag("available")) { self.notice = "聊天状态已改变，请核对后重试。" }
+            else if !next.string("warning").isEmpty { self.notice = next.string("warning") }
             else if next.isEmpty { self.notice = "暂时无法读取当前聊天。" }
             else if !writing { self.notice = "" }
             if self.queuedRefresh { self.queuedRefresh = false; self.inspect(h,control:"refreshHooks") }

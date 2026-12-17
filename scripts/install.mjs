@@ -4,6 +4,8 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { executable, exec, macExecutable } from "../plugins/agy/lib/process.mjs";
 import { subscriptionOnly } from "../plugins/agy/lib/antigravity.mjs";
+import { kiroExecutable } from "../plugins/agy/lib/kiro-runtime.mjs";
+import { crewInstall } from "../plugins/agy/lib/crew-runtime.mjs";
 import { hookPluginId, hookStatus, setupHint } from "../plugins/agy/lib/routing.mjs";
 import hookManifest from "../plugins/agy-hooks/.codex-plugin/plugin.json" with {type:"json"};
 import { runtimeIssue } from "./runtime.mjs";
@@ -71,6 +73,9 @@ async function fileStatus() {
 }
 
 async function findTool(name) {
+  // Installation checks must never open a session, prepare a profile or start Crew.
+  if (name === "kiro-cli") return kiroExecutable();
+  if (name === "kiro-crew") return crewInstall().python;
   if (name === "codex" || name === "agy") {
     const binary = executable(name);
     if ((await stat(binary)).isFile()) return binary;
@@ -96,12 +101,13 @@ const system = { platform: process.platform, node: process.versions.node,
 
 export async function install(argv, host = system) {
   const steps = [];
+  const clients = {};
   const add = (id, status, code = null, remedy = null) => steps.push({ id, status, code, remedy });
   const blocked = () => steps.some(s => s.status === "blocked" || s.status === "failed");
   const checking = argv.includes("--check"), preview = argv.includes("--dry-run");
   const mode = checking ? "check" : preview ? "dry-run" : "install";
   let hooks = {status:"not_checked", hint:"自动接待尚未核验。"};
-  const done = () => ({ version, hookVersion, mode, ok: !blocked(), steps, hooks, manualSteps: manualSteps(hooks) });
+  const done = () => ({ version, hookVersion, mode, ok: !blocked(), steps, clients, hooks, manualSteps: manualSteps(hooks) });
   if (argv.some(arg => !flags.includes(arg)) || (checking && preview)) {
     add("arguments", "blocked", "INVALID_OPTIONS", "Choose at most one of --check and --dry-run. Supported: " + flags.join(", "));
     return done();
@@ -115,12 +121,30 @@ export async function install(argv, host = system) {
   if (blocked()) return done();
 
   const bin = {};
-  for (const name of ["git", "codex", "agy"]) {
+  for (const name of ["git", "codex"]) {
     try { bin[name] = await host.findTool(name); add(name, "ready"); }
     catch { add(name, "blocked", "TOOL_MISSING", "Install or repair " + name + " and retry."); }
   }
-  try { await host.subscription(); add("subscription-config", "ready"); }
-  catch { add("subscription-config", "blocked", "SUBSCRIPTION_CONFIG", "Review Antigravity provider, overage credits and metered API environment settings yourself."); }
+  for (const [id, name] of [["agy", "agy"], ["kiro", "kiro-cli"], ["crew", "kiro-crew"]]) {
+    if (id === "crew" && (host.platform !== "win32" || !bin["kiro-cli"])) {
+      clients.crew = "skipped";
+    } else {
+      try { bin[name] = await host.findTool(name); } catch { /* Optional installation. */ }
+      clients[id] = bin[name] ? "detected" : "missing";
+    }
+    add(name, clients[id]);
+  }
+  if (!bin.agy && !bin["kiro-cli"]) {
+    add("clients", "blocked", "CLIENT_MISSING", "Install Antigravity CLI or Kiro CLI. Kiro Crew is optional.");
+  }
+  if (bin.agy) {
+    try { await host.subscription(); add("subscription-config", "ready"); }
+    catch {
+      clients.agy = "blocked";
+      add("subscription-config", bin["kiro-cli"] ? "warning" : "blocked", "SUBSCRIPTION_CONFIG",
+        "Antigravity requires subscription-only settings. Check the provider, overage credits and metered API environment.");
+    }
+  } else add("subscription-config", "skipped");
 
   let state;
   try {
@@ -151,7 +175,7 @@ export async function install(argv, host = system) {
     entries = JSON.parse(await host.run(process.execPath, [desktop, "--inspect"]));
     if (entries.includes("conflict")) add("desktop", "blocked", "DESKTOP_CONFLICT", "Keep customized prompts and skills. Resolve the same-name file with the user.");
     else add("desktop", entries.every(s => s === "ready") ? "ready" : "needed");
-  } catch { add("desktop", "blocked", "DESKTOP_UNREADABLE", "Check access to the Codex prompts and agy skill files."); }
+  } catch { add("desktop", "blocked", "DESKTOP_UNREADABLE", "Check access to the Codex prompts and Relay skill files."); }
 
   const native = host.platform==="win32" && host.nativeStatus;
   if (native) add("native-entry",state?.plugin==="ready"?await host.nativeStatus():"needed");
@@ -217,7 +241,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   const args = process.argv.slice(2);
   if (args.includes("--check-hooks") && args.every(arg => ["--check-hooks","--json"].includes(arg))) {
     const hooks = await hookStatus(process.cwd(), undefined, true);
-    console.log(args.includes("--json") ? JSON.stringify({hooks}) : hooks.hint || "三项 agy Hooks 已就绪。发送 /agy 开启本聊天接待。");
+    console.log(args.includes("--json") ? JSON.stringify({hooks}) : hooks.hint || "三项接待 Hooks 已就绪。按已安装客户端使用 /agy 或 /kiro。");
     if (hooks.status !== "ready") process.exitCode = 1;
   } else {
     const result = await install(args);
@@ -225,8 +249,9 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     else {
       for (const step of result.steps) console.log([step.id, step.status, step.code, step.remedy].filter(Boolean).join(" | "));
       console.log(result.manualSteps.join("\n"));
+      const commands = ["agy","kiro"].filter(name => result.clients[name] === "detected").map(name => "/" + name);
       console.log("自动接待 Hooks | " + result.hooks.status +
-        (result.hooks.status === "ready" ? " | 三项已就绪。发送 /agy 开启本聊天接待。" : ""));
+        (result.hooks.status === "ready" ? " | 三项已就绪。可使用 " + commands.join(" 或 ") + "。" : ""));
     }
     if (!result.ok) process.exitCode = 1;
   }

@@ -2,6 +2,7 @@ import { version } from "./version.mjs";
 import { rootKey, sha } from "./history.mjs";
 import { openCodex } from "./process.mjs";
 import { readModeRegistry } from "./registry.mjs";
+import { kiroTurn } from "./kiro-state.mjs";
 
 // Keep support data separate from the original reply and from the tool log.
 // Persist only numbers and fixed enums. Never copy native errors into diagnostics.
@@ -80,8 +81,24 @@ export async function lookupReceipt(cwd,meta,id,connect=openCodex) {
         if (!row || (id && row.id!==id) || (turn.itemsView && turn.itemsView!=="full")) continue;
         const ignore=JSON.parse(row.continuations);
         const user=turn.items.findLast(i=>i.type==="userMessage" && !ignore.includes(sha(i.content.filter(p=>p.type==="text").map(p=>p.text).join("\n"))));
-        if (user && sha(JSON.stringify([user.id,user.content]))===row.prompt_hash)
-          return id ? {row,diagnostic:diagnostics(db,row)} : row.id;
+        if (user && sha(JSON.stringify([user.id,user.content]))===row.prompt_hash) {
+          if (!id) return row.id;
+          const key=[root,thread,turn.id],route=kiroTurn(db,key);
+          if (!route) return {row,diagnostic:diagnostics(db,row)};
+          const provider=route.kind==="crew" ? "crew":"kiro";
+          if (!route.calls) return {row,provider};
+          const stages=db.prepare(`SELECT c.n,c.stage,c.done,SUM(k.credits) AS credits FROM kiro_calls c
+            LEFT JOIN kiro_cost k USING(root,thread,turn,n) WHERE c.root=? AND c.thread=? AND c.turn=?
+            GROUP BY c.n ORDER BY c.n`).all(...key);
+          const sum=db.prepare("SELECT SUM(credits) AS amount FROM kiro_cost WHERE root=? AND thread=? AND account=?")
+            .get(root,thread,route.account);
+          const amounts=stages.filter(s=>Number.isFinite(s.credits));
+          const usage={model:route.model,stages,credits:sum.amount,turnCredits:amounts.length ?
+            amounts.reduce((s,e)=>s+e.credits,0) : null,incomplete:!!route.incomplete || amounts.length!==stages.length};
+          return {row,provider,usage,diagnostic:{readerVersion:version,requests:route.calls,
+            repairs:stages.filter(s=>s.stage==="format").length,stage:route.full ? "受控执行" :
+              route.kind==="review" ? "独立评审" : stages.some(s=>s.stage==="review") ? "验收" : "接待"}};
+        }
       }
       cursor=page.nextCursor;
       if (seen.has(cursor)) break;

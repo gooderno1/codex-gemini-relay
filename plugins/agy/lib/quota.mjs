@@ -1,4 +1,20 @@
 import { exec, executable, openCodex } from "./process.mjs";
+import { readModeRegistry } from "./registry.mjs";
+import { kiroUsage } from "./kiro-state.mjs";
+
+// Only local metering events are safe to read in a background refresh. Other
+// clients share the subscription, so these totals cannot establish a balance.
+export function localKiroUsage(root,thread) {
+  const local = root === undefined && thread === undefined;
+  if (!local && (!root || !thread)) return null;
+  let db;
+  try {
+    db = readModeRegistry();
+    const usage = db && kiroUsage(db,root,thread);
+    return usage && {...usage,scope:local ? "local" : "thread"};
+  } catch { return null; }
+  finally { db?.close(); }
+}
 export function resetTime(value) {
   if (value == null || value === "") return null;
   const date = new Date(typeof value === "number" ? value * 1000 : Date.parse(value));
@@ -29,7 +45,7 @@ export function codexQuota(response) {
     ),
   };
 }
-export async function quotas(cwd) {
+export async function quotas(cwd,root,thread) {
   async function google() {
     const { stdout } = await exec(executable("agy"), ["usage", "--json"], {
       cwd,
@@ -88,8 +104,10 @@ export async function quotas(cwd) {
       return "宿主缺少 CLI 或本机环境配置";
     return "额度命令失败，可稍后重试";
   }
+  const kiro = localKiroUsage(root,thread);
   return {
     kind: "quota",
+    ...(kiro ? {kiro} : {}),
     checkedAt: new Date().toISOString(),
     providers: results.map((r, i) =>
       r.status === "fulfilled"

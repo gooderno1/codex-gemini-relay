@@ -152,9 +152,13 @@ inline bool sameForeground(const S& header) {
     auto actual = call({self(), L"--reader"}, "force");
     return get(actual, "header") == header && GetForegroundWindow() == h;
 }
+inline bool modeAction(const S& control) {
+    return control == "reception" || control == "fullExecution" || control == "kiro" ||
+           control == "kiroFull" || control == "kiroModels" || control.rfind("kiroModel:", 0) == 0;
+}
 inline void inspectMode(HWND dest, const S& header, const S& prior, const S& cache, const S& control,
                         function<void(S)> done) {
-    auto token = control == "reception" || control == "fullExecution" ? get(prior, "token", "null") : "null";
+    auto token = modeAction(control) ? get(prior, "token", "null") : "null";
     auto data = "{\"header\":" + header + ",\"prior\":" + prior + ",\"cache\":" + cache +
                 ",\"token\":" + token + ",\"control\":" + quote(control) + "}\n";
     bool final = false;

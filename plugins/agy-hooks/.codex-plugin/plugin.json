@@ -1,7 +1,7 @@
 {
   "name": "agy-hooks",
-  "version": "1.0.0",
-  "description": "Codex Gemini Relay 的三项自动接待 Hooks。与 agy 协作与额度配套使用，单独审阅和更新。",
+  "version": "1.1.0",
+  "description": "Codex Gemini Relay 的三项自动接待 Hooks。为 agy、Kiro 和 Crew 登记消息、核对工具与回执。",
   "interface": {
     "displayName": "agy 接待 Hooks",
     "shortDescription": "登记消息、核对工具顺序和最终回执",

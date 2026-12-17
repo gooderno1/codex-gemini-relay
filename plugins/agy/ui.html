@@ -140,13 +140,22 @@
       }
       return lines.join("\n");
     }
+    const points = n => !Number.isFinite(n) || n < 0 ? "未返回" :
+      n > 0 && n < 0.0001 ? "<0.0001 点" : Number(n.toFixed(4)) + " 点";
     function renderReceipt(d, box, latest = false) {
       box.replaceChildren();
       if (d.kind === "notice") { add("p", d.text, box); return; }
-      const title = latest ? "本聊天最近回执" : "agy 回执";
+      const title = latest ? "本聊天最近回执" : d.provider === "kiro" ? "Kiro 回执" : d.provider === "crew" ? "Crew 回执" : "agy 回执";
       add("h2", d.failure ? title + " · 接待未完成" : title, box);
       const original = add("pre", d.text, box);
       original.tabIndex = 0;
+      if (d.provider === "kiro" && d.usage) {
+        add("small", "本回执 " + points(d.usage.turnCredits) +
+          (d.usage.incomplete ? " · 计量不完整 · 本聊天已知合计 " : " · 本聊天累计 ") + points(d.usage.credits), box);
+        const labels={intake:"接单",review:"验收",execute:"受控执行",audit:"独立评审",format:"格式修复"};
+        if (d.usage.stages?.length) add("p", [d.usage.model,...d.usage.stages.map(s=>
+          (labels[s.stage] || "请求")+" "+points(s.credits))].join(" · "),box);
+      }
       const actions = add("div", undefined, box);
       actions.className = "actions";
       const feedback = add("small", "", box);
@@ -306,6 +315,21 @@
               );
           }
         }
+        if (d.kiro) {
+          const k = d.kiro;
+          add("h2", k.scope === "thread" ? "Kiro · 本聊天计量" : "Kiro · 本机计量");
+          for (const [label, amount] of [["最近一轮",k.turnCredits],[k.incomplete ? "已知合计（部分记录缺失）" : "累计用量",k.credits]]) {
+            const row = add("header", undefined, add("article"));
+            add("span", label, row);
+            add("strong", points(amount), row);
+          }
+          if (k.updatedMs) add("small", [k.model,new Date(k.updatedMs).toLocaleString("zh-CN")].filter(Boolean).join(" · "));
+          const account = add("p", "账户余额未获取 · ");
+          const link = add("a", "打开 Kiro 用量页", account);
+          link.href = "https://app.kiro.dev/account/usage";
+          link.target = "_blank";
+          link.rel = "noreferrer noopener";
+        }
         add("small", "更新 " + new Date(d.checkedAt).toLocaleString("zh-CN"));
       }
     }
@@ -347,7 +371,7 @@
         method: "ui/initialize",
         params: {
           protocolVersion: "2026-01-26",
-          appInfo: { name: "codex-agy", version: "1.0.4" },
+          appInfo: { name: "codex-agy", version: "1.1.0" },
           appCapabilities: {},
         },
       });

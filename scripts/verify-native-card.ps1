@@ -369,7 +369,7 @@ Write-Host 'Passed tray shutdown'
 
 # Only send Windows messages to the disposable menu renderer. It reports a
 # selection on stdout and has no connection to a tray or live preferences.
-foreach($kind in @('display','menu')) {
+foreach($kind in @('display','menu','models')) {
   $menu=[Diagnostics.ProcessStartInfo]::new($exe,"--native-view $kind")
   $menu.CreateNoWindow=$true
   $menu.UseShellExecute=$false
@@ -377,7 +377,11 @@ foreach($kind in @('display','menu')) {
   $menu.RedirectStandardOutput=$true
   $proc=[Diagnostics.Process]::Start($menu)
   try {
-    $proc.StandardInput.WriteLine('{"settings":{"detached":false},"dpi":96,"x":150,"y":250}')
+    if($kind -eq 'models') {
+      $proc.StandardInput.WriteLine('{"mode":{"kiro":true,"model":"other","models":[{"id":"auto","label":"auto - 200K - 1.3x"},{"id":"other","label":"other"}]},"dpi":96,"x":150,"y":250}')
+    } else {
+      $proc.StandardInput.WriteLine('{"settings":{"detached":false},"dpi":96,"x":150,"y":250}')
+    }
     $proc.StandardInput.Close()
     $target=[IntPtr]::Zero
     for($i=0;$i -lt 40 -and ($target -eq [IntPtr]::Zero) -and !$proc.HasExited;$i++){
@@ -385,14 +389,15 @@ foreach($kind in @('display','menu')) {
       $target=[RelayTestWindow]::Find($proc.Id,'','WindowsForms')
     }
     if(($target -eq [IntPtr]::Zero)){throw "no $kind menu"}
-    $y=if($kind -eq 'display'){50}else{57}
+    $y=if($kind -eq 'display'){50}elseif($kind -eq 'models'){12}else{57}
     $coord=[IntPtr](80+65536*$y)
     [void][RelayTestWindow]::PostMessage($target,512,0,$coord)
     [void][RelayTestWindow]::PostMessage($target,513,1,$coord)
     [void][RelayTestWindow]::PostMessage($target,514,0,$coord)
     if(!$proc.WaitForExit(3000)){throw "$kind menu did not exit"}
     $action=$proc.StandardOutput.ReadToEnd().Trim()
-    if($proc.ExitCode -ne 0 -or ($kind -eq 'display' -and $action -ne 'detach') -or ($kind -eq 'menu' -and $action -ne 'update')){throw "wrong $kind action $action"}
+    $expected=@{display='detach';menu='update';models='kiroModel:auto'}
+    if($proc.ExitCode -ne 0 -or $action -ne $expected[$kind]){throw "wrong $kind action $action"}
     Write-Host "Passed $kind selection and exit ($action)"
   }finally{
     if(!$proc.HasExited){$proc.Kill()}

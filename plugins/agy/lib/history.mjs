@@ -14,7 +14,7 @@ const imageTypes = new Map([
   [".webp", "image/webp"],
 ]);
 
-export async function taskSnapshot(rpc, threadId, cwd) {
+export async function taskSnapshot(rpc, threadId, cwd, excluded = new Set()) {
   const root = await rootKey(cwd);
   const { thread } = await rpc.request("thread/read", { threadId });
   if ((await rootKey(thread.cwd)) !== root)
@@ -36,7 +36,7 @@ export async function taskSnapshot(rpc, threadId, cwd) {
       sortDirection: "asc",
       itemsView: "full",
     });
-    turns.push(...page.data);
+    turns.push(...page.data.filter(turn=>!excluded.has(turn.id)));
     cursor = page.nextCursor;
   } while (cursor);
   async function attach(bytes, mimeType) {

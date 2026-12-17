@@ -5,6 +5,7 @@ import { homedir, release } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { exec, executable } from "../plugins/agy/lib/process.mjs";
+import { kiroExecutable } from "../plugins/agy/lib/kiro-runtime.mjs";
 import { version } from "../plugins/agy/lib/version.mjs";
 import {
   appName, binary, boardCommand, bundle, directory, home, identifier, launchFile,
@@ -20,14 +21,20 @@ const helper = path.join(helperDir, "MacTools");
 const relativeStamp = "Contents/Resources/build.json";
 const buildStamp = path.join(bundle, relativeStamp);
 
-function launchConfig() {
-  const codex = executable("codex");
-  const agy = executable("agy");
-  const bins = [process.execPath, codex, agy].map(file => path.dirname(file));
+const clientBinaries = { CODEX_AGY_BINARY: "agy", CODEX_AGY_KIRO_BINARY: "kiro-cli" };
+
+export function launchConfig(resolve = name => name === "kiro-cli" ? kiroExecutable() : executable(name)) {
+  const codex = resolve("codex");
+  const clients = {};
+  for (const [key, name] of Object.entries(clientBinaries)) {
+    try { clients[key] = resolve(name); } catch { /* Independent optional clients. */ }
+  }
+  if (!Object.keys(clients).length) throw Error("请先安装 Antigravity CLI 或 Kiro CLI。");
+  const bins = [process.execPath, codex, ...Object.values(clients)].map(file => path.dirname(file));
   return {
     HOME:homedir(), CODEX_HOME:home, CODEX_AGY_ROOT:root,
     CODEX_AGY_CARD_NODE:process.execPath, CODEX_AGY_MAC_DIR:directory,
-    CODEX_AGY_CODEX_BINARY:codex, CODEX_AGY_BINARY:agy,
+    CODEX_AGY_CODEX_BINARY:codex, ...clients,
     CODEX_AGY_RELEASE:version, CODEX_AGY_QUOTA_WORKER:"1",
     PATH:[...new Set([...bins, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])].join(":"),
   };
@@ -72,7 +79,7 @@ async function existingConfig(stamp, config) {
   const previous = await optionalFile(launchFile);
   if (previous !== null) {
     const parsed = await readLaunch();
-    if (!stamp || Object.keys(parsed).some(key => !Object.hasOwn(config,key)))
+    if (!stamp || Object.keys(parsed).some(key => !Object.hasOwn(config,key) && !Object.hasOwn(clientBinaries,key)))
       throw Error("已有自定义启动配置，已保留原文件。");
   }
   const tool = await lstat(helper).catch(error => {

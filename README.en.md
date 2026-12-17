@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `1.0.4`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `1.1.0`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -14,21 +14,23 @@ You → agy clarifies the request and plans the work
 
 For example, send `/agy Read the sample CSV in this folder and summarize hours by project.` Codex can read the file with the tools available in your chat. The report goes back to agy for review. You can also switch a chat to full execution, where agy does the work and reviews it.
 
+**Choose Kiro for this chat or for one task.** Use `/kiro once` to delegate to Codex and have Kiro verify the result, `/kiro review` for independent feedback, or `/kiro` to keep reception on until `/kirooff`. The Windows Crew integration runs isolated text jobs in the background. [Kiro and Crew guide (Chinese)](docs/KIRO.md)
+
 ## Install
 
-**The main plugin is at 1.0.4 and the hook companion stays at 1.0.0.** If you already have the 1.0.0 hook companion, updating the main plugin preserves your approvals. On a first install or when upgrading an older companion, open **File → New Window**, then **Settings → Hooks**. Review and enable any pending entries. In the target chat, ask the assistant to check all three hooks, send `/agy`, then send a plain message to verify reception.
+**The main plugin and hook companion are both at 1.1.0.** Open **File → New Window** and review pending entries in **Settings → Hooks**. Earlier windows retain their own tool list. Verify all three hooks and send an ordinary message after selecting a provider.
 
 ### 🤖 Install with AI
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 1.0.4 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 1.1.0 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [1.0.4 release notes](docs/RELEASE-1.0.4.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [1.1.0 release notes](docs/RELEASE-1.1.0.md).
 
 ### From macOS Terminal or Windows PowerShell
 
-Use Git, Node.js with built-in SQLite (22.x from 22.13, or 23.4 and later), Codex Desktop and the Codex and Antigravity CLIs. We recommend Node.js 24 LTS. Sign in to both personal subscriptions, select Gemini in agy for this workflow, and leave Antigravity overage credits off. Installation and updates work without npm. The plugin uses the CLI's model selection. The desktop controls and agent instructions currently use Chinese.
+Use Git, Node.js with built-in SQLite (22.x from 22.13, or 23.4 and later), Codex Desktop, the Codex CLI and at least one of Antigravity CLI or Kiro CLI. We recommend Node.js 24 LTS. Sign in to your chosen clients. When using agy, select Gemini and leave overage credits off. Installation and updates work without npm. The plugin uses the CLI's model selection. The desktop controls and agent instructions currently use Chinese.
 
 From the checkout, run `node scripts/install.mjs --check`, then `node scripts/install.mjs`. After a successful install, continue at step 2. To install manually, start at step 1. Those commands install the portable entry. For the Mac board, also run `node scripts/install-mac.mjs install`.
 
@@ -64,6 +66,8 @@ codex plugin marketplace remove codex-agy-local
 ```
 
 ## Update an existing installation
+
+**1.1.0 adds Kiro and Crew.** Use a new window after upgrading. [Release notes](docs/RELEASE-1.1.0.md)
 
 **1.0.4 keeps the Mac board docked as you switch pages.** Settings, updates and help stay on the right side of the chat. The home page adjusts its height to fit the content and uses fewer accent colors. Refresh timing now appears in **使用帮助**. After updating, click **重新启动看板** to load the patch. [Release notes](docs/RELEASE-1.0.4.md)
 

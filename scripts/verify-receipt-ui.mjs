@@ -14,11 +14,12 @@ const output = path.join(repo, "local_dev_work");
 await mkdir(output, {recursive:true});
 const lab = await mkdtemp(path.join(output, "receipt-ui-"));
 const rpc = new Rpc(process.execPath, [path.join(repo, "plugins/agy/server.mjs")], lab);
-let html;
+let html,frontdesk;
 try {
   await rpc.request("initialize", {clientInfo:{name:"probe-receipt-ui"}});
   const result = await rpc.request("resources/read", {uri:"ui://codex-agy/main.html"});
   html = result.contents[0].text;
+  frontdesk = (await rpc.request("resources/read", {uri:"ui://codex-agy/frontdesk.html"})).contents[0].text;
 } finally { await rpc.close(); }
 
 async function exercise() {
@@ -32,8 +33,9 @@ async function exercise() {
     private:"PRIVATE", id:receipt};
   const record = {kind:"message", text, diagnostic, failure:"AGY_MEDIA_LIMIT", gaps:["AGY_EXACT_TEXT"]};
   const quota = {kind:"quota", providers:[{name:"agy",buckets:[{label:"时段",remaining:70}]}],
+    kiro:{scope:"thread",credits:0.713,turnCredits:0.0123,incomplete:true,model:"example"},
     checkedAt:Date.now(), latestReceipt:"b".repeat(48)};
-  const calls = [], copies = [];
+  const calls = [], copies = [], messages=[];
   let scenario = "ready", late, invalid = false, rejectClipboard = false;
   const check = (ok, name) => { if (!ok) throw Error(name); };
   const find = selector => frame.contentDocument.querySelector(selector);
@@ -56,10 +58,18 @@ async function exercise() {
         copies.push(s);
       }}});
       post({id,result:{protocolVersion:"2026-01-26"}});
-    } else if (method==="ui/notifications/initialized") notify(quota);
+    } else if (method==="ui/notifications/initialized") {
+      if (scenario!=="frontdesk") notify(quota);
+    } else if (method==="ui/message" && scenario==="frontdesk") {
+      messages.push(params.content[0].text);
+      respond({});
+    }
     else if (method==="tools/call") {
       calls.push(params.name);
-      if (params.name==="agy_status") {
+      if (scenario==="frontdesk" && params.name==="relay_status") {
+        respond({bound:true,active:false,provider:"crew",selection:{provider:"kiro",active:true,model:"auto"},
+          kiro:params.arguments.refresh ? {models:[{id:"auto",context:200000,multiplier:1},{id:"another"}]} : undefined});
+      } else if (params.name==="agy_status") {
         if (!params.arguments.refresh) invalid=true;
         respond({bound:true, latestReceipt:scenario==="empty"?null:receipt});
       } else if (params.name==="agy_message") {
@@ -75,6 +85,9 @@ async function exercise() {
     frame.srcdoc=window.page;
     await waitFor(()=>button("查看本聊天最近回执"), "quota");
     check(!calls.length && !copies.length, "passive read");
+    check(find("main").textContent.includes("Kiro · 本聊天计量") && find("main").textContent.includes("0.0123 点") &&
+      find("main").textContent.includes("部分记录缺失") && find("a").href==="https://app.kiro.dev/account/usage" &&
+      frame.contentDocument.querySelectorAll("progress").length===1,"local Kiro credits");
     toggle();
     await waitFor(()=>button("复制原文"), "receipt");
     check(find("pre").textContent===text && !find("img") && !copies.length, "literal text");
@@ -111,13 +124,33 @@ async function exercise() {
     check(!button("复制脱敏诊断") && copies.length===2, "legacy diagnostics");
     check(!invalid && calls.join(" ")===
       "agy_status agy_message agy_status agy_status agy_message agy_status agy_message agy_quota", "tool scope");
+    scenario="frontdesk";
+    frame.srcdoc=window.frontdesk;
+    await waitFor(()=>button("退出 Kiro 模式") && !button("退出 Kiro 模式").hidden, "saved selection");
+    check(find("#provider").value==="kiro" && !messages.length,"no implicit activation");
+    button("读取可用模型").click();
+    await waitFor(()=>!find("#models").hidden,"model list");
+    check(find("#model").options[0].text.includes("200,000") && find("#model").options[0].text.includes("1×"),"model metadata");
+    find("#model").value="another";
+    find("#choose").click();
+    await waitFor(()=>!find("#choose").disabled, "model submitted");
+    find("#provider").value="kiro review";
+    find("#provider").dispatchEvent(new Event("change"));
+    find("#task").value="核对差异";
+    find("#task").dispatchEvent(new Event("input"));
+    button("发送给 Kiro").click();
+    await waitFor(()=>!find("#task").value,"one-time review");
+    button("退出 Kiro 模式").click();
+    await waitFor(()=>messages.length===3,"exit");
+    check(messages.join("|")==="/kiro model another|/kiro review 核对差异|/kiro off","command selection");
     await fetch(location.pathname, {method:"POST",body:"passed"});
   } catch (error) {
     await fetch(location.pathname, {method:"POST",body:error.message});
   }
 }
 const page='<!doctype html><meta charset="utf-8"><iframe title="fixture"></iframe><script>window.page='+
-  JSON.stringify(html).replaceAll("<","\\u003c")+';('+exercise.toString()+')();</script>';
+  JSON.stringify(html).replaceAll("<","\\u003c")+';window.frontdesk='+
+  JSON.stringify(frontdesk).replaceAll("<","\\u003c")+';('+exercise.toString()+')();</script>';
 const route="/"+randomBytes(16).toString("hex");
 const verdict=Promise.withResolvers();
 const host=()=> "127.0.0.1:"+server.address().port;
@@ -143,7 +176,7 @@ try {
   const result=await verdict.promise;
   await writeFile(path.join(lab,"verdict.txt"),result);
   assert.equal(result,"passed");
-  console.log("Receipt panel passed. Exact text, manual copy, diagnostic isolation, stale requests, denial and quota refresh.");
+  console.log("Receipt and frontdesk panels passed. Exact text, diagnostics, quota refresh, local credits, model selection, review and exit.");
 } finally {
   clearTimeout(timer);
   child.kill();

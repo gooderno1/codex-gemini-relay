@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>agy 对话</title>
+  <title>开发协作</title>
   <style>
     :root { color-scheme: light dark; font: 16px/1.5 "Segoe UI", "Microsoft YaHei UI", sans-serif; color: CanvasText; background: Canvas; }
     * { box-sizing: border-box }
@@ -16,6 +16,8 @@
     textarea { width: 100%; resize: vertical; min-height: 126px; padding: 12px; font: inherit; color: inherit; background: Canvas; border: 1px solid GrayText; border-radius: 8px }
     footer { margin-top: 12px }
     button { font: inherit; padding: 7px 16px; border-radius: 7px; cursor: pointer }
+    select { font: inherit; padding: 8px; color: inherit; background: Canvas; width: 100%; border-radius: 7px }
+    #scope { display: block; margin-top: 8px; color: var(--color-text-secondary, GrayText) }
     button:disabled { cursor: default; opacity: .55 }
     button[type=submit] { background: CanvasText; color: Canvas; border: 1px solid CanvasText }
     #exit { background: transparent; border: 1px solid GrayText; color: CanvasText }
@@ -24,10 +26,30 @@
 </head>
 <body>
   <main>
-    <header><h1>agy 对话</h1><span id="mode">正在连接当前聊天…</span></header>
-    <details open><summary>首次启用 agy</summary><p>在 Codex 选择「文件 → 新建窗口」，打开「设置 → Hooks」，逐项审阅并启用 agy 的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。回到目标聊天发送 /agy，然后发一条普通消息验证接待。</p></details>
+    <header><h1>开发协作</h1><span id="mode">正在连接当前聊天…</span></header>
+    <details open><summary>首次启用接待</summary><p>在 Codex 选择「文件 → 新建窗口」，打开「设置 → Hooks」，逐项审阅并启用 agy 插件的「登记本条消息」「核对接单与工具顺序」「核对最终回执」。回到目标聊天发送 /agy 或 /kiro，然后发一条普通开发任务验证接待。</p></details>
     <form>
-      <label for="task">交给 agy 的任务</label>
+      <label for="provider">协作方式</label>
+      <select id="provider">
+        <option value="agy">agy · 持续接待</option>
+        <option value="kiro">Kiro · 持续接待</option>
+        <option value="kiro once">Kiro · 仅本次交办</option>
+        <option value="kiro review">Kiro · 仅本次评审</option>
+        <option value="kiro full">Kiro · 仅本次直接执行</option>
+      </select>
+      <small id="scope"></small>
+      <section id="kiro" hidden>
+        <footer>
+          <button type="button" id="probe">读取可用模型</button>
+          <a href="https://app.kiro.dev/account/usage" target="_blank" rel="noreferrer noopener">Kiro 账户用量 ↗</a>
+        </footer>
+        <div id="models" hidden>
+          <label for="model">模型 · 上下文 · 消耗倍率</label>
+          <select id="model"></select>
+          <footer><button type="button" id="choose">设置本聊天的 Kiro 模型</button></footer>
+        </div>
+      </section>
+      <label for="task">开发任务</label>
       <textarea id="task" autofocus></textarea>
       <footer><button type="submit" disabled>发送给 agy</button><button id="exit" type="button" hidden>退出 agy 模式</button></footer>
     </form>
@@ -37,6 +59,10 @@
     const form = document.querySelector("form"), task = document.querySelector("#task");
     const sendButton = form.querySelector("[type=submit]"), exitButton = document.querySelector("#exit");
     const mode = document.querySelector("#mode"), feedback = document.querySelector("#feedback");
+    const provider = document.querySelector("#provider"), scope = document.querySelector("#scope");
+    const probe = document.querySelector("#probe"), models = document.querySelector("#models");
+    const model = document.querySelector("#model"), choose = document.querySelector("#choose");
+    let activeProvider = "agy", changed = false;
     const pending = new Map();
     let nextId = 0, hostOrigin = "*", ready = false, busy = false, bound = false;
     let revision = 0;
@@ -52,19 +78,36 @@
       });
     }
     function buttons() {
+      provider.disabled = busy || !bound;
+      const kiro = provider.value.startsWith("kiro");
+      document.querySelector("#kiro").hidden = !kiro;
+      probe.disabled = choose.disabled = model.disabled = !ready || !bound || busy;
+      sendButton.textContent = kiro ? "发送给 Kiro" : "发送给 agy";
+      scope.textContent = provider.value === "kiro full" ? "仅本次由 Kiro 在聊天授权范围内直接执行和验收。后续接待设置不变。" :
+        provider.value.includes(" ") ? "只将本次要求和必要的证据交给 Kiro，保留当前聊天的接待设置。" :
+        kiro ? "将本次及后续开发任务和必要的执行证据交给 Kiro。切换后由 Codex 执行，Kiro 验收。" :
+        "将当前聊天可导出的历史和后续任务交给 agy。切换后由 Codex 执行，agy 验收。";
       sendButton.disabled = !ready || !bound || busy || !task.value.trim();
       exitButton.disabled = !ready || !bound || busy;
     }
     function render(value) {
-      if (value?.hooks) document.querySelector("details").open = value.hooks.status !== "ready";
+      if (value?.selection) value = {...value, ...value.selection};
+      const needsKiroHooks = value?.provider === "kiro" && value.hooks && !value.hooks.kiroReady;
+      if (value?.hooks) document.querySelector("details").open = value.hooks.status !== "ready" || needsKiroHooks;
       if (value?.bound === false) {
         bound = false;
-        mode.textContent = "请从要使用 agy 的聊天中打开。";
+        mode.textContent = "请从目标聊天中打开。";
         exitButton.hidden = true;
       } else if (typeof value?.active === "boolean") {
         bound = true;
-        mode.textContent = value.active ? (value.fullExecution ? "当前聊天 · agy 全量执行" : "当前聊天 · agy 交办 Codex") : "当前聊天 · 使用 Codex";
+        activeProvider = value.provider === "kiro" ? "kiro" : "agy";
+        if (!changed && !task.value && !busy) provider.value = activeProvider;
+        const name = activeProvider === "kiro" ? "Kiro" : "agy";
+        exitButton.textContent = "退出 " + name + " 模式";
+        mode.textContent = value.active ? "当前聊天 · " + name + (value.fullExecution ? " 全量执行" : " 交办 Codex") +
+          (activeProvider === "kiro" && value.model ? " · " + value.model : "") : "当前聊天 · 使用 Codex";
         if (value.requested && !value.active) mode.textContent = value.text;
+        else if (needsKiroHooks) mode.textContent = "Kiro 接待待生效 · 请更新插件并核对三项 Hooks";
         else if (value.hooks && value.hooks.status !== "ready") mode.textContent = value.hooks.status === "unknown" ? "接待所需 Hooks 尚未核验" : "自动接待待启用 · 请完成下方设置";
         exitButton.hidden = !value.active && !value.requested;
       } else if (value?.kind === "notice") {
@@ -92,29 +135,63 @@
       if (!ready || busy) return;
       const started = ++revision;
       try {
-        const state = payload(await request("tools/call", {name: "agy_status", arguments: {}}));
+        const state = payload(await request("tools/call", {name: "relay_status", arguments: {}}));
         if (revision === started) render(state);
       } catch { /* The launching tool result can also supply the mode. */ }
     }
-    async function send(stop) {
-      if (busy || !ready || !bound || (!stop && !task.value.trim())) return;
+    probe.addEventListener("click", async () => {
+      if (busy || !ready || !bound) return;
+      busy = true; buttons(); models.hidden = true; feedback.textContent = "正在核验本机 Kiro 登录和模型…";
+      const started = ++revision;
+      try {
+        const result = payload(await request("tools/call", {name:"relay_status",arguments:{refresh:true}}));
+        if (revision !== started || !result?.bound) throw Error();
+        const client = result.kiro;
+        if (client?.error) { feedback.textContent = client.error; return; }
+        model.replaceChildren();
+        for (const option of client?.models ?? []) {
+          if (!/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(option.id)) continue;
+          const context = Number.isFinite(option.context) ? option.context.toLocaleString("zh-CN") : "未知";
+          const cost = Number.isFinite(option.multiplier) ? option.multiplier + "×" : "未知";
+          model.add(new Option([option.id,context,cost].join(" · "),option.id));
+        }
+        if (!model.length) throw Error();
+        const current = result.selection?.model ?? result.model;
+        if (current && [...model.options].some(o => o.value === current)) model.value = current;
+        models.hidden = false;
+        feedback.textContent = "设置模型只更改本聊天的 Kiro 选择，接待方保持不变。";
+      } catch { feedback.textContent = "未能读取本聊天的可用模型，请重新核对。"; }
+      finally { busy = false; buttons(); }
+    });
+    async function send(stop, setModel=false) {
+      if (busy || !ready || !bound || (setModel ? !model.value : !stop && !task.value.trim())) return;
       const original = task.value;
+      if (!stop && !setModel && provider.value === "kiro" && /^(off|status|model|full|review|once)(?:\s|$)/i.test(original.trim())) {
+        feedback.textContent = "任务开头与 Kiro 控制命令重名。请调整开头或在原聊天输入完整命令。";
+        return;
+      }
       busy = true; buttons(); feedback.textContent = "正在发送…";
       try {
-        await request("ui/message", {role: "user", content: [{type: "text", text: stop ? "/agy off" : "/agy " + original}],
+        const command = setModel ? "/kiro model " + model.value :
+          stop ? "/" + activeProvider + " off" : "/" + provider.value + " " + original;
+        await request("ui/message", {role: "user", content: [{type: "text", text: command}],
           _meta: {"openai/message": {target: "active", send: true}}});
+        if (setModel) { feedback.textContent = "模型设置请求已送到当前聊天，请在那里确认结果。"; return; }
         if (!stop && task.value === original) task.value = "";
-        feedback.textContent = stop ? "退出请求已送到当前聊天。" : "任务已送到当前聊天，agy 会在那里回复。";
+        if (!stop) changed = false;
+        feedback.textContent = stop ? "退出请求已送到当前聊天。" : "任务已送到当前聊天，请在那里查看回复。";
       } catch {
         feedback.textContent = "尚未收到发送确认，请先查看当前聊天。";
       } finally { busy = false; buttons(); }
     }
+    provider.addEventListener("change", () => { changed = true; buttons(); });
+    choose.addEventListener("click", () => void send(false,true));
     task.addEventListener("input", buttons);
     form.addEventListener("submit", e => { e.preventDefault(); void send(false); });
     exitButton.addEventListener("click", () => void send(true));
     window.addEventListener("focus", () => void updateMode());
     if (parent !== window) {
-      request("ui/initialize", {protocolVersion: "2026-01-26", appInfo: {name: "agy", version: "1.0.4"}, appCapabilities: {availableDisplayModes:["fullscreen","inline"]}})
+      request("ui/initialize", {protocolVersion: "2026-01-26", appInfo: {name: "agy", version: "1.1.0"}, appCapabilities: {availableDisplayModes:["fullscreen","inline"]}})
         .then(() => {
           ready = true;
           post({method:"ui/notifications/initialized",params:{}});

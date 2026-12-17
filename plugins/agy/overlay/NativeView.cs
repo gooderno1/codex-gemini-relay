@@ -20,6 +20,7 @@ internal sealed partial class QuotaCard {
         public bool detached {get;set;}
         public bool preview {get;set;}
         public bool help {get;set;}
+        public bool changing {get;set;}
         public int[] area {get;set;}
         public int[] panel {get;set;}
         public int dpi {get;set;}
@@ -36,6 +37,7 @@ internal sealed partial class QuotaCard {
         data=v.data;
         if(data!=null && (data.groups==null || data.groups.Length==0)) data=null;
         cardMode=v.mode??new CardMode();
+        pendingClick=v.changing;
         showHelp=v.help;
         dark=DarkTheme();
         options=v.settings??new CardOptions();
@@ -49,19 +51,19 @@ internal sealed partial class QuotaCard {
         if(detached) {
             int width=Math.Min(area.Width,ToPixels(Math.Max(260,v.width),scale));
             int full=showHelp ? MeasureHelpHeight((int)(width/scale))+21*checks :
-                126+24*Groups.Length+21*rows+BodyOffset(cardMode.available);
+                126+24*Groups.Length+21*rows+CurrentBodyOffset;
             int height=Math.Min(area.Height,ToPixels(full,scale));
             scrollLimit=Math.Max(0,full-(int)(height/scale));
             scroll=Math.Min(scrollLimit,Math.Max(0,v.scroll));
             layout=new Rectangle(0,0,width,height);
         } else {
             Rectangle? panel=v.panel==null?null:(Rectangle?)RectOf(v.panel);
-            layout=Place(area,v.dpi,Groups.Length,rows,out compact,panel,showHelp,false,cardMode.available,checks);
+            layout=Place(area,v.dpi,Groups.Length,rows,out compact,panel,showHelp,false,cardMode.available,checks,Extra);
             shortHelp=showHelp && layout.IsEmpty;
             if(shortHelp)layout=Place(area,v.dpi,Groups.Length,rows,out compact,panel,true,true);
             if(layout.IsEmpty&&shortHelp) {
                 showHelp=false;
-                layout=Place(area,v.dpi,Groups.Length,rows,out compact,panel,false,false,cardMode.available);
+                layout=Place(area,v.dpi,Groups.Length,rows,out compact,panel,false,false,cardMode.available,0,Extra);
             }
         }
         if(layout.IsEmpty || layout.Width>16384 || (long)layout.Width*layout.Height>10000000) {
@@ -71,7 +73,8 @@ internal sealed partial class QuotaCard {
         LayoutButtons(Bounds);
         var names=new Dictionary<CardHelpButton,string>{
             {settingsButton,"settings"},{updateButton,"update"},{displayButton,"display"},{helpButton,"help"},
-            {hookButton,"hook"},{modeButton,"reception"},{fullExecutionButton,"fullExecution"},{closeButton,"close"}
+            {hookButton,"hook"},{modeButton,"reception"},{fullExecutionButton,cardMode.kiro ? "kiroFull" : "fullExecution"},{closeButton,"close"},
+            {kiroButton,"kiro"},{balanceButton,"kiroUsage"},{modelButton,cardMode.models!=null && cardMode.models.Length>0 ? "models":"kiroModels"}
         };
         var targets=parts.Select(p=>new {action=names[p],box=Box(p.Bounds),
             name=p.Button.AccessibleName??p.Button.Text, label=p.Button.Text,enabled=p.Button.Enabled,
@@ -105,6 +108,18 @@ internal sealed partial class QuotaCard {
             dest.Write(bytes,0,bytes.Length);
         }finally{image.UnlockBits(bits);}
     }
+    private static void AddModels(ContextMenuStrip menu,CardMode mode,Action<string> select) {
+        menu.ShowImageMargin=false;
+        menu.ShowCheckMargin=true;
+        foreach(var model in mode.models ?? new KiroOption[0]) {
+            string id=model.id;
+            var item=new ToolStripMenuItem(model.label){Checked=id==mode.model};
+            item.Click+=delegate {select("kiroModel:"+id);};
+            menu.Items.Add(item);
+        }
+        if(menu.Items.Count!=0) menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("刷新可用模型",null,delegate {select("kiroModels");});
+    }
     private static void Popup(ViewRequest v,bool tray) {
         using(var menu=new ContextMenuStrip()){
             string action="";
@@ -119,7 +134,10 @@ internal sealed partial class QuotaCard {
                 item.Click+=delegate {action=op;};
                 menu.Items.Add(item);
             };
-            if(tray){
+            if(v.mode!=null && v.mode.kiro && !tray){
+                menu.RenderMode=ToolStripRenderMode.System;
+                AddModels(menu,v.mode,delegate(string op){action=op;});
+            }else if(tray){
                 menu.Items.Add(new ToolStripLabel("订阅额度"){Font=new Font(menu.Font.FontFamily,11,FontStyle.Bold),AutoSize=false,
                     Height=ToPixels(36,factor),Width=ToPixels(196,factor),TextAlign=ContentAlignment.MiddleLeft});
                 menu.Items.Add(new ToolStripSeparator());
@@ -183,7 +201,7 @@ internal sealed partial class QuotaCard {
         var v=json.Deserialize<ViewRequest>(Console.ReadLine()??"{}");
         if(command=="frame"){using(var card=new QuotaCard(false))card.Frame(v);}
         else if(command=="settings")Preferences(v);
-        else if(command=="menu"||command=="display")Popup(v,command=="menu");
+        else if(command=="menu"||command=="display"||command=="models")Popup(v,command=="menu");
         else if(command=="options"){
             var o=CardOptions.Read();
             o.resident=v.session;

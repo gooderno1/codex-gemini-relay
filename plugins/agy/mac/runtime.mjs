@@ -23,7 +23,7 @@ export function macRuntime(entry,initial,fallback,home=process.env.CODEX_HOME ||
     try {
       const pointer=JSON.parse(await readFile(path.join(directory,"worker.json"),"utf8"));
       const {version:next,digest}=pointer;
-      if (!/^1\.0\.(?:0|[1-9]\d*)$/.test(next) || !/^[0-9a-f]{64}$/.test(digest) ||
+      if (!/^1\.[01]\.(?:0|[1-9]\d*)$/.test(next) || next.split(".")[1]!==initial.split(".")[1] || !/^[0-9a-f]{64}$/.test(digest) ||
           compareVersions(next,version)<0 || (version===next && lastDigest)) return current;
       const registered=path.join(cache,next);
       const worker=path.join(directory,"runtime","Worker-"+digest.slice(0,24));

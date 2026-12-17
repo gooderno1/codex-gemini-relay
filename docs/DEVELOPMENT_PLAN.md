@@ -2,6 +2,8 @@
 
 | Component | Design | Acceptance check |
 | --- | --- | --- |
+| Kiro | Bind the receiving client to one chat, freeze each turn and expose only the selected material. | Test single-turn delegation, independent review, model changes and receipt recovery. Reject modified actions, replayed tickets and mismatched accounts. |
+| Crew | Run a separate text-only Windows job with a local ledger and bounded lifetime. | Compare the CLI receipt to the transcript. Verify cancellation, recovery and lookup after the submitting process exits. |
 | Reception | Bind the choice to the project and chat. Use the host hooks to register the current turn. | Opening a chat with a similar title or switching to another project must not inherit the active chat's handoff. |
 | First message | Track a Windows or Mac draft by its desktop process, window, client ID and selected root until a concrete local chat appears. | Enable and cancel before sending. A delayed route can bind once. A different window, process, client or known root cannot claim it. |
 | Hook review | Ship a separately versioned, self-contained hook package. | A main-only upgrade preserves all three Codex keys and hashes. A new hook build changes the hashes and requires user review. |

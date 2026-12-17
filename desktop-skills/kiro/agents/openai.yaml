@@ -1,0 +1,5 @@
+interface:
+  display_name: "kiro"
+  short_description: "本聊天由 Kiro 接待，支持独立评审、单次交办与受控文件操作"
+policy:
+  allow_implicit_invocation: false

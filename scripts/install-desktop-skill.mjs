@@ -58,4 +58,11 @@ for (const name of ["SKILL.md", "agents/openai.yaml"]) {
 const codexHome = process.env.CODEX_HOME || path.join(homedir(), ".codex");
 await install("../desktop-prompts/agy.md", path.join(codexHome, "prompts", "agy.md"), [priorPrompt, priorPrompt25]);
 await install("../desktop-prompts/agyoff.md", path.join(codexHome, "prompts", "agyoff.md"));
-console.log(inspect ? JSON.stringify(states) : "已安装 agy 接待与退出入口");
+for (const name of ["kiro","crew"]) {
+  const dest=path.join(homedir(),".agents","skills",name);
+  await install("../plugins/agy/skills/"+name+"/SKILL.md",path.join(dest,"SKILL.md"));
+  await install("../desktop-skills/"+name+"/agents/openai.yaml",path.join(dest,"agents/openai.yaml"));
+}
+for (const name of ["kiro","kirooff","crew"])
+  await install("../desktop-prompts/"+name+".md",path.join(codexHome,"prompts",name+".md"));
+console.log(inspect ? JSON.stringify(states) : "已安装 agy、Kiro 和 Crew 入口");

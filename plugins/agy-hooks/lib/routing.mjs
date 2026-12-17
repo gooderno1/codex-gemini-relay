@@ -46,7 +46,9 @@ async function readHooks(cwd, existing) {
     const hint = checks.some(c => c.status === "missing")
       ? "请检查「agy 接待 Hooks」组件是否已安装、启用，并在 Codex 新窗口复查。"
       : setupHint;
-    report = hasRoutingHooks(data) ? {status:"ready", checks} : {status:"action_required", checks, hint};
+    const kiroReady = required.every(event => entry.hooks.some(h=>h.eventName===event && h.pluginId===hookPluginId &&
+      trusted(h) && /[/\\]agy-hooks[/\\]1\.1\.\d+[/\\]hooks[/\\]hooks\.json$/i.test(h.sourcePath ?? "")));
+    report = hasRoutingHooks(data) ? {status:"ready", checks,...(kiroReady ? {kiroReady:true}:{})} : {status:"action_required", checks, hint};
   } catch {
     report = {status:"unknown", hint:"未能读取当前项目的 Hook 状态。请在 Codex 新窗口复查。"};
   }

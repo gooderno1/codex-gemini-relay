@@ -6,7 +6,7 @@ import path from "node:path";
 
 const source = fileURLToPath(new URL("../plugins/agy/lib/", import.meta.url));
 const target = fileURLToPath(new URL("../plugins/agy-hooks/lib/", import.meta.url));
-const modules = ["desktop-routes", "drafts", "history", "invocation", "process", "registry", "routing", "version", "workflow"].map(m => m + ".mjs");
+const modules = ["desktop-routes", "drafts", "history", "invocation", "kiro-commands", "kiro-state", "process", "registry", "routing", "version", "workflow"].map(m => m + ".mjs");
 
 export async function packageHooks(write = false) {
   if (write) await mkdir(target, { recursive:true });

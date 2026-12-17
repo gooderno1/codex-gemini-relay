@@ -5,6 +5,22 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { launchConfig } from "../scripts/install-mac.mjs";
+
+test("the Mac launcher records only the installed client paths and supports either client", () => {
+  const resolve = clients => name => {
+    if (name !== "codex" && !clients.includes(name)) throw Error("optional");
+    return path.join(path.dirname(process.execPath), name, "bin");
+  };
+  for (const clients of [["agy"],["kiro-cli"],["agy","kiro-cli"]]) {
+    const config = launchConfig(resolve(clients));
+    assert.equal("CODEX_AGY_BINARY" in config, clients.includes("agy"));
+    assert.equal("CODEX_AGY_KIRO_BINARY" in config, clients.includes("kiro-cli"));
+    for (const client of clients) assert.ok(config.PATH.includes(path.dirname(resolve(clients)(client))));
+    assert.equal("KIRO_API_KEY" in config, false);
+  }
+  assert.throws(() => launchConfig(resolve([])), /Kiro CLI/);
+});
 
 // Keep this in the ordinary install suite. No Swift compilation, LaunchServices,
 // real user profile, update service or network is involved.
@@ -37,7 +53,7 @@ test("Mac board upgrades, login and process lifetime stay bound to one profile",
       const file = name => path.join(checkout,name);
       const url = name => pathToFileURL(file(name));
       for (const name of ["scripts/install-mac.mjs","plugins/agy/mac/control.mjs",
-        "plugins/agy/lib/version.mjs","plugins/agy/lib/process.mjs"]) {
+        "plugins/agy/lib/version.mjs","plugins/agy/lib/process.mjs","plugins/agy/lib/kiro-runtime.mjs"]) {
         await mkdir(path.dirname(file(name)),{recursive:true});
         await copyFile(path.join(root,name),file(name));
       }

@@ -12,7 +12,7 @@ export function userText(parts) {
   return parts.filter(p => p.type === "text").map(p => p.text).join("\n");
 }
 
-function isOwnSkill(value, pluginSkill) {
+export function isOwnSkill(value, pluginSkill, name="agy") {
   try {
     const filename = value.startsWith("file://") ? fileURLToPath(value) : value;
     if (!path.isAbsolute(filename)) return false;
@@ -20,7 +20,7 @@ function isOwnSkill(value, pluginSkill) {
       process.platform === "win32"
         ? path.toNamespacedPath(path.normalize(f)).toLowerCase()
         : path.normalize(f);
-    return [pluginSkill, path.join(homedir(), ".agents/skills/agy/SKILL.md")]
+    return [pluginSkill, path.join(homedir(), ".agents/skills", name, "SKILL.md")]
       .some(known => normalize(filename) === normalize(known));
   } catch {
     return false;

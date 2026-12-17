@@ -6,6 +6,10 @@ import { randomUUID } from "node:crypto";
 import { registry, readModeRegistry, frontdeskMode, changeFrontdesk } from "../lib/registry.mjs";
 import { rootKey } from "../lib/history.mjs";
 import { hookStatus } from "../lib/routing.mjs";
+import { kiroMode, changeKiro, kiroUsage } from "../lib/kiro-state.mjs";
+import { probeKiro } from "../lib/kiro.mjs";
+import { defaultKiroModel, validModel } from "../lib/kiro-commands.mjs";
+import { creditText } from "./format.mjs";
 
 import { logs, routeReader, selectedDraft } from "../lib/desktop-routes.mjs";
 import { draftMode, toggleDraft } from "../lib/drafts.mjs";
@@ -45,7 +49,7 @@ function matchesHeader(header, row) {
   if (!header.title || row.title !== header.title) return false;
   if (!header.project) return header.titleButton === true;
   if (header.macOS) {
-    const names = row.projectNames ?? [path.posix.basename(row.cwd)];
+    const names = row.projectNames ?? [path.basename(row.cwd)];
     return names.some(name => name.normalize("NFC") === header.project.normalize("NFC"));
   }
   const names = row.projectNames ?? [path.win32.basename(row.cwd)];
@@ -126,7 +130,8 @@ function hookFields(hooks) {
   const states = new Set(problems.map(c => reasons[c.status]));
   const hookLabel = hooks.status === "ready" ? "Hooks 已就绪" : hooks.status === "unknown" ? "Hooks 未核验" :
     states.size === 1 && !states.has(undefined) ? "Hooks " + [...states][0] : "Hooks 需处理";
-  return {hookState:hooks.status, hookLabel, checks:hooks.checks, hint:hooks.status === "unknown" ? "未能读取当前项目的 Hook 状态。" :
+  return {hookState:hooks.status, kiroReady:hooks.status==="ready" && hooks.kiroReady===true,
+    hookLabel, checks:hooks.checks, hint:hooks.status === "unknown" ? "未能读取当前项目的 Hook 状态。" :
     [problems.map(c => c.name + "：" + reasons[c.status]).join("；"),hooks.hint].filter(Boolean).join("。") || null};
 }
 
@@ -145,7 +150,33 @@ function macRoute(header, readRoutes) {
   } catch { return null; }
 }
 
-export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, prior = null, confirm,
+function selection(agy,kiro) {
+  return kiro.active ? {turn:agy.turn,provider:"kiro",active:true,model:kiro.model,
+    accountKey:kiro.accountKey,revision:kiro.revision,fullExecution:kiro.fullExecution} :
+    {...agy,revision:kiro.revision,model:kiro.model};
+}
+
+function shownMode(mode,binding,usage,warning) {
+  const kiro=mode.provider==="kiro";
+  const fields={active:mode.active,fullExecution:mode.fullExecution};
+  if (warning) fields.warning=warning;
+  if (kiro || usage) fields.credits=creditText(usage);
+  if (kiro) {
+    fields.kiro=true;
+    fields.model=mode.model;
+    fields.models=binding?.models ?? [];
+  }
+  return fields;
+}
+
+function modelOption({id,context,multiplier}) {
+  const limit=Number.isFinite(context) && context>0 ?
+    (context%1000===0 ? context/1000+"K" : String(context)) : "上下文未知";
+  const cost=Number.isFinite(multiplier) ? multiplier+"×" : "倍率未知";
+  return {id,label:[id,limit,cost].join(" · ")};
+}
+
+export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, probe = probeKiro, prior = null, confirm,
   home = process.env.CODEX_HOME || path.join(homedir(),".codex")} = {}) {
   const indexFile = path.join(home,"session_index.jsonl");
   const {annotate,primaryRoot} = projectReader(home);
@@ -166,9 +197,40 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, 
       return latest?.window === route.window && latest.time === route.time &&
         latest.id === route.id && latest.client === route.client;
     }
+    let checked;
+    function readiness(root) {
+      return checked ??= Promise.resolve().then(()=>checkHooks(root,undefined,refresh)).catch(()=>({status:"unknown"}));
+    }
+    // A click is the only way to launch Kiro. Verify the selected model against
+    // the live account, then confirm foreground identity *after* these awaits.
+    async function prepare(root,mode) {
+      if (control==="reception" || control==="fullExecution") return {write:true};
+      const active=mode.provider==="kiro";
+      if (active && control==="kiro") return {write:true,active:false};
+      if (active && control==="kiroFull" && mode.fullExecution)
+        return {write:true,active:true,fullExecution:false,model:mode.model,accountKey:mode.accountKey};
+      if (control!=="kiro" && !(active && (control==="kiroFull" || control==="kiroModels" || control?.startsWith("kiroModel:")))) return {};
+      if (!root) return {warning:"先选择开发项目，或在首条消息中使用 /kiro。"};
+      const hooks=await readiness(root);
+      if (hooks?.status!=="ready" || hooks.kiroReady!==true)
+        return {warning:"请先更新插件并审阅启用 Kiro 兼容的三项 Hooks。"};
+      let info;
+      try { info=await probe(); } catch { return {warning:"无法核验 Kiro CLI，请检查安装及网络。"}; }
+      if (info?.error) return {warning:info.error};
+      if (!info?.available) return {warning:"未找到 Kiro CLI，请先安装。"};
+      if (!info.authenticated || !info.accountKey) return {warning:"请先登录 Kiro CLI，再重试。"};
+      if (mode.accountKey && mode.accountKey!==info.accountKey)
+        return {warning:"Kiro 账号已变更，请先关闭接待再重新开启。",models:[]};
+      const models=(info.models ?? []).filter(m=>validModel(m.id)).map(modelOption);
+      if (control==="kiroModels") return {models,warning:models.length ? null : "未能读取可用模型，请稍后重试。"};
+      const model=control.startsWith("kiroModel:") ? control.slice(10) : mode.model || defaultKiroModel;
+      if (!models.some(m=>m.id===model)) return {models,warning:"该账号暂不可用所选模型，请核对 Kiro 模型列表。"};
+      return {write:true,active:true,model,models,accountKey:info.accountKey,
+        fullExecution:active && (control==="kiroFull" ? !mode.fullExecution : mode.fullExecution)};
+    }
     function withHooks(root, mode) {
       const finish = async () => {
-        try { return {...mode, ...hookFields(await checkHooks(root, undefined, refresh))}; }
+        try { return {...mode, ...hookFields(await readiness(root))}; }
         catch { return {...mode, ...hookFields({status:"unknown"})}; }
       };
       if (!channel) return finish();
@@ -202,18 +264,20 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, 
         let mode=draftMode(draftDb,root,header,selected);
         const identity={hwnd:header.hwnd,epoch:header.epoch,pid:header.pid,started:header.started,
           id:selected.client,window:selected.window,root,...revision};
-        const same=prior && Object.entries({...identity,...mode}).every(([k,v])=>prior[k]===v);
+        const same=prior && prior.provider===mode.provider && Object.entries({...identity,...mode}).every(([k,v])=>prior[k]===v);
         const stale=!!clickedToken && (!same || clickedToken!==prior.token);
-        if (clickedToken && !stale && ["reception","fullExecution"].includes(control)) {
+        const action=clickedToken && !stale ? await prepare(root,mode) : {};
+        if (action.write) {
           if ((confirm && !await confirm()) || channel?.cancelled()) return show({...draft,stale:true});
           const fresh=selectedDraft(header,readRoutes);
           if (fresh?.client!==selected.client || fresh.window!==selected.window || !routeUnchanged()) return show({...draft,stale:true});
           draftDb?.close();
           draftDb=registry(true);
-          mode=toggleDraft(draftDb,root,header,selected,mode,control);
+          mode=toggleDraft(draftDb,root,header,selected,mode,control,action);
         }
-        current=same && !clickedToken ? prior : {...identity,...mode,token:randomUUID()};
-        return show({newChat:true,available:true,token:current.token,stale,active:mode.active,fullExecution:mode.fullExecution,
+        current=same && !clickedToken ? prior : {...identity,...mode,token:randomUUID(),
+          models:mode.provider==="kiro" ? action.models ?? (same ? prior.models : null) ?? [] : []};
+        return show({newChat:true,available:true,token:current.token,stale,...shownMode(mode,current,null,action.warning),
           ...(route ? {canDock:header.canDock === true} : {})});
       } catch { return {...draft,projectUnverified:true}; }
       finally { draftDb?.close(); }
@@ -275,31 +339,43 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, 
       failureLabel = "接待状态未能读取";
       const root = await rootKey(row.cwd.replace(/^\\\\\?\\/,""));
       if (channel?.cancelled()) return unknown();
-      if (confirmed && clickedToken && confirm && !await confirm())
-        return unknown("聊天已切换，请重新操作");
-      if (confirmed && clickedToken && !direct) {
-        // The desktop route may have changed while resolving the project path.
-        if (selectChat(header,matches,readRoutes(header))?.id !== confirmed.id || !routeUnchanged())
-          return unknown("聊天已切换，请重新操作");
-      }
-      db = confirmed && clickedToken ? registry(true) : readModeRegistry();
-      let mode = frontdeskMode(db, root, row.id);
+      db = readModeRegistry();
+      let agy = frontdeskMode(db, root, row.id);
+      let kiro = kiroMode(db, root, row.id);
+      let mode = selection(agy,kiro);
       const same = current && current.hwnd === header.hwnd && current.id === row.id && current.epoch === header.epoch &&
         current.pid === header.pid && current.started === header.started &&
         current.routeTime === revision.routeTime && current.routeWindow === revision.routeWindow &&
-        current.root === root && current.turn === mode.turn && current.active === mode.active && current.fullExecution === mode.fullExecution;
+        current.root === root && current.provider===mode.provider && current.revision===mode.revision &&
+        current.turn === mode.turn && current.active === mode.active && current.fullExecution === mode.fullExecution;
       const stale = !!clickedToken && !(confirmed && same && clickedToken === current.token);
-      if (clickedToken && !stale) {
-        if (control === "fullExecution")
-          mode = changeFrontdesk(db,root,row.id,true,"card-"+randomUUID(),mode,!mode.fullExecution);
-        else if (control === "reception")
-          mode = changeFrontdesk(db,root,row.id,!mode.active,"card-"+randomUUID(),mode);
+      const action=clickedToken && !stale ? await prepare(root,mode) : {};
+      if (action.write) {
+        if ((confirm && !await confirm()) || channel?.cancelled() ||
+            (!direct && (selectChat(header,matches,readRoutes(header))?.id !== confirmed.id || !routeUnchanged())))
+          return unknown("聊天已切换，请重新操作");
+        db?.close();
+        db=registry(true);
+        agy=frontdeskMode(db,root,row.id);
+        kiro=kiroMode(db,root,row.id);
+        if (agy.turn!==mode.turn || kiro.revision!==mode.revision) return unknown("接待设置已更改，请重新操作");
+        if (control==="fullExecution" || control==="reception") {
+          const full=control==="fullExecution";
+          changeFrontdesk(db,root,row.id,full || !agy.active,"card-"+randomUUID(),agy,full && !agy.fullExecution);
+        } else {
+          changeKiro(db,root,row.id,{active:action.active,model:action.model,accountKey:action.accountKey,
+            fullExecution:!!action.fullExecution,expectedRevision:kiro.revision,expectedAgyTurn:agy.turn});
+        }
+        mode=selection(frontdeskMode(db,root,row.id),kiroMode(db,root,row.id));
       }
       if (!confirmed) current = null;
       else if (!same || clickedToken)
-        current = { hwnd:header.hwnd, epoch:header.epoch, pid:header.pid, started:header.started, id:row.id, root, ...revision, ...mode, token:randomUUID() };
+        current = { hwnd:header.hwnd, epoch:header.epoch, pid:header.pid, started:header.started, id:row.id, root, ...revision, ...mode,
+          models:mode.provider==="kiro" ? action.models ?? (same ? current.models : null) ?? [] : [], token:randomUUID() };
+      let usage=null;
+      try { if (confirmed && db) usage=kiroUsage(db,root,row.id); } catch { /* Optional metering. */ }
       return withHooks(root,{ available:true, ...(stale ? {stale:true} : {}),
-        ...(route ? {canDock:header.canDock === true} : {}), readOnly:!confirmed, token:current?.token ?? "", active:mode.active, fullExecution:mode.fullExecution });
+        ...(route ? {canDock:header.canDock === true} : {}), readOnly:!confirmed, token:current?.token ?? "", ...shownMode(mode,current,usage,action.warning) });
     } catch { return unknown(failureLabel); } finally { db?.close(); }
   }
   inspect.close = () => {catalog?.close();catalog=undefined;current=null;};

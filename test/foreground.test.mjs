@@ -22,12 +22,15 @@ function catalog(t) {
   for (const id of ids) add.run(id,home,"同名");
   db.close();
   const inspect=cardModes({home,checkHooks:async()=>({status:"ready"})});
+  // Node runs t.after handlers in registration order. Release all open
+  // readers before removing their SQLite files (required on Windows).
+  const readers = [inspect];
   t.after(()=>{
-    inspect.close();
+    for (const reader of readers) reader.close();
     if(previous === undefined) delete process.env.CODEX_AGY_DATA; else process.env.CODEX_AGY_DATA=previous;
     rmSync(home,{recursive:true,force:true});
   });
-  return {home,inspect};
+  return {home,inspect,readers};
 }
 function header(i=0,epoch=1) {
   return {pid:1,started:1,hwnd:1,epoch,titleButton:true,title:"同名",documentRoute:"/local/"+ids[i]};
@@ -152,10 +155,10 @@ test("hook cache coalesces pending work by project, manual refresh wins even if 
 });
 
 test("Mac foreground identity rejects duplicate windows, title-only matches and stale A-B-A callbacks", async t => {
-  const {home} = catalog(t);
+  const {home,readers} = catalog(t);
   const catalogDb = new DatabaseSync(path.join(home,"state_5.sqlite"));
   catalogDb.prepare("UPDATE threads SET title='不同' WHERE id=?").run(ids[1]);
-  t.after(()=>catalogDb.close());
+  readers.push(catalogDb);
   const mac = {macOS:true,macWindowCount:1,pid:12,started:100,hwnd:"main",epoch:3,
     title:"同名",titleButton:true,canDock:true};
   const local = {window:"1",time:500,id:ids[0]};
@@ -164,7 +167,7 @@ test("Mac foreground identity rejects duplicate windows, title-only matches and 
   readRoutes.entries = () => entries;
   const inspect = cardModes({home,readRoutes,checkHooks:async()=>({status:"ready"}),
     confirm:async()=>duringConfirm()});
-  t.after(()=>inspect.close());
+  readers.push(inspect);
   const first = await inspect(mac);
   assert.ok(first.available && first.canDock && first.token);
   const invalid = [{macWindowCount:2},{started:700},{pid:0},{documentRoute:"/local/"+ids[0]}];
@@ -191,7 +194,7 @@ test("Mac foreground identity rejects duplicate windows, title-only matches and 
 
 
 test("Mac rapid switching across two same-title projects rejects 100 cross-project clicks and 100 replays", async t => {
-  const {home} = catalog(t);
+  const {home,readers} = catalog(t);
   const catalogDb = new DatabaseSync(path.join(home,"state_5.sqlite"));
   const paths = ["甲","乙"].map(name=>path.join(home,name));
   for (const [i,dir] of paths.entries()) {
@@ -201,7 +204,7 @@ test("Mac rapid switching across two same-title projects rejects 100 cross-proje
   catalogDb.close();
   const roots = await Promise.all(paths.map(dir=>rootKey(dir)));
   const db = registry(true);
-  t.after(()=>db.close());
+  readers.push(db);
   const started = Date.now()-10000;
   const dir = path.join(home,...new Date(started).toISOString().slice(0,10).split("-"));
   mkdirSync(dir,{recursive:true});

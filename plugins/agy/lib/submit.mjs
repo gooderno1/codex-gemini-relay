@@ -10,6 +10,8 @@ import { askWithHistory } from "./replay.mjs";
 import { createMediaPlan } from "./media-plan.mjs";
 import { receiptStats, describeFailure, effectOf } from "./receipt-info.mjs";
 import { recoveryReason, failureText, detachSession } from "./turn-errors.mjs";
+import { kiroMode,kiroTurn,excludedKiroTurns } from "./kiro-state.mjs";
+import { parseKiro } from "./kiro-commands.mjs";
 import { requestedTask, modeText, userText } from "./invocation.mjs";
 import { admit, bindUser, inputBinding, flow, finalReceipt, workView, assignWork, executionEvents, newEvidence } from "./workflow.mjs";
 import { askDecision, intakePrompt, selfPrompt, reviewPrompt } from "./decision.mjs";
@@ -59,6 +61,10 @@ export async function status(cwd, metadata, refresh = false) {
   const db = registry();
   try {
     const mode = frontdeskMode(db,root,metadata.threadId);
+    const kiro=kiroMode(db,root,metadata.threadId), route=metadata.turnId && kiroTurn(db,[root,metadata.threadId,metadata.turnId]);
+    if (route || (kiro.active && !admitted(db,root,metadata.threadId,metadata.turnId)))
+      return {active:false,bound:true,provider:route?.kind==="crew" ? "crew":"kiro",model:route?.model ?? kiro.model,
+        kiroActive:kiro.active && !!hooks.kiroReady,fullExecution:route ? !!route.full:kiro.fullExecution,hooks};
     if (admitted(db, root, metadata.threadId, metadata.turnId) || (mode.active && hooks.status === "ready"))
       return {active:true, bound:true, fullExecution:mode.fullExecution, hooks};
     if (!mode.active) return {active:false, bound:true, hooks};
@@ -138,6 +144,10 @@ export async function submit(cwd, metadata, openPage = false, review = null, dis
         "当前用户消息尚未同步，本次没有发送给 agy。请重新发送 /agy 和任务。",
       );
     const explicit = selectedTask(user.content);
+    if (kiroTurn(db,[root,thread,current.id]) || parseKiro(user.content))
+      return notice("本条输入请调用 relay_submit，不会转交 agy。");
+    if (kiroMode(db,root,thread).active && explicit?.trim().toLowerCase()==="off")
+      return notice("agy 未开启，本聊天仍由 Kiro 接待。");
     // Manually viewing the app can show its controls but cannot submit the last message.
     if (openPage && explicit !== "") return await modePage(cwd, mode, codex);
     const turn = current.id;
@@ -179,7 +189,7 @@ export async function submit(cwd, metadata, openPage = false, review = null, dis
     const locked = flow(db,key);
     if (locked.phase === "failed") return notice(locked.error);
     if (locked.phase === "work" && locked.work_id !== review?.workId) return workView(locked);
-    snapshot = await taskSnapshot(codex, thread, cwd);
+    snapshot = await taskSnapshot(codex, thread, cwd, excludedKiroTurns(db,root,thread));
     const latestUser = snapshot.events.findLast(e => e.turn === turn && isUser(e));
     if (
       snapshot.turnIds.at(-1) !== turn ||

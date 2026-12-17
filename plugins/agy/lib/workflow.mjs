@@ -55,9 +55,10 @@ export function executionEvents(snapshot, turn) {
   return snapshot.events.filter(e => {
     if (e.turn !== turn) return false;
     if (e.type === "mcpToolCall") return !/(?:^|__)agy[-_]local(?:__|$)/i.test(e.server || "") &&
-      !/^agy_(?:open|submit|review|status|message|quota)$/.test(e.tool || "") &&
+      !/^(?:agy|relay)_(?:open|submit|review|perform|status|message|quota)$/.test(e.tool || "") &&
       !/update_running_summary|tool_search/.test(e.tool || "") && e.status !== "inProgress";
-    if (e.type === "dynamicToolCall") return !["inProgress","pending"].includes(e.data?.status);
+    if (e.type === "dynamicToolCall") return !["inProgress","pending"].includes(e.data?.status ?? e.status) &&
+      !/^(?:(?:agy|relay)_(?:open|submit|review|perform|status|message|quota)|update_running_summary|tool_search)$/.test(e.data?.tool ?? e.tool ?? "");
     return ["commandExecution", "fileChange", "webSearch", "functionCallOutput"].includes(e.type) &&
       !["inProgress", "pending"].includes(e.status);
   });

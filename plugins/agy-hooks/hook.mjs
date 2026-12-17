@@ -9,6 +9,8 @@ import { routingReady, setupHint } from "./lib/routing.mjs";
 import { exec, executable, openCodex } from "./lib/process.mjs";
 import { deliveryDecision, uncertain } from "./delivery.mjs";
 import { findDraft } from "./lib/drafts.mjs";
+import { parseKiro, relayRule } from "./lib/kiro-commands.mjs";
+import { kiroMode, changeKiro, kiroTurn, freezeKiro } from "./lib/kiro-state.mjs";
 
 const id = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const context = additionalContext => ({hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext}});
@@ -29,7 +31,7 @@ async function hostTurn(cwd, thread, turn) {
 }
 async function transferError(cwd, thread, turn) {
   const current = await hostTurn(cwd,thread,turn);
-  const last = current?.items.findLast(i => i.type === "mcpToolCall" && ["agy_submit","agy_review"].includes(i.tool));
+  const last = current?.items.findLast(i => i.type === "mcpToolCall" && ["agy_submit","agy_review","relay_open","relay_submit","relay_review","relay_perform"].includes(i.tool));
   if (!last || !(last.status === "failed" || last.result?.isError || last.error)) return null;
   return last.error?.message || last.result?.content?.find(v => v.type === "text")?.text || "宿主未准许或未完成本次转交。";
 }
@@ -54,14 +56,32 @@ export async function route(input, ready = routingReady, lookupError = transferE
   let db;
   try {
     let mode = frontdeskMode(reader,root,input.session_id);
+    const turnMs = input.turn_id[14] === "7" ? parseInt(input.turn_id.replaceAll("-","").slice(0,12),16) : null;
+    let kiro=kiroMode(reader,root,input.session_id,turnMs ?? undefined);
+    let frozen=kiroTurn(reader,key);
+    function register(command,draft,prompt) {
+      db ??= registry(true);
+      if (!frozen && flow(db,key)) return block("当前回合已登记给 agy，请在新回合单独选择 Kiro。");
+      if (draft?.model && !command) kiro=changeKiro(db,root,input.session_id,{
+        active:true,fullExecution:!!draft.full_execution,model:draft.model,accountKey:draft.account,draft});
+      frozen=freezeKiro(db,key,command?.kind ?? "chat",kiro);
+      admit(db,key,prompt);
+      return context(relayRule);
+    }
     if (event === "UserPromptSubmit") {
       const parts = [{type:"text",text:input.prompt || ""}];
       const draft = !mode.turn && await findDraft(reader,root,input.session_id,input.turn_id,draftReader).catch(()=>null);
-      if (!draft && !mode.active && !mode.turn && requestedTask(parts) === null && !parts[0].text.startsWith("[$")) return {};
+      if (!draft && !mode.active && !mode.turn && !kiro.active && !frozen && !parseKiro(parts) && requestedTask(parts) === null && !parts[0].text.startsWith("[$")) return {};
       const skill = await findSkill?.(input.cwd);
       if (skill === null) return {};
       const explicit = requestedTask(parts,skill);
-      if (draft && explicit?.trim().toLowerCase()!=="off") {
+      const command=parseKiro(parts,skill);
+      if (frozen || command || (explicit===null && (kiro.active || draft?.model))) {
+        if (skill && !/[/\\]1\.1\.\d+[/\\]skills[/\\]agy[/\\]/.test(skill)) return block("Kiro 需要配套的 1.1 版主插件，请更新后打开新窗口。");
+        if (!command && !frozen && !await ready(input.cwd)) return block("Kiro 持续接待需要三项 Hooks 就绪。"+setupHint);
+        return register(command,draft,input.prompt);
+      }
+      if (draft && !draft.model && explicit?.trim().toLowerCase()!=="off") {
         db = registry(true);
         mode = changeFrontdesk(db,root,input.session_id,true,draft.control,mode,!!draft.full_execution,draft);
       }
@@ -83,9 +103,8 @@ export async function route(input, ready = routingReady, lookupError = transferE
     // Retry the exact mapping on a later callback, never by project alone.
     const draft = !row && !mode.turn &&
       await findDraft(reader,root,input.session_id,input.turn_id,draftReader,false).catch(()=>null);
-    if (!row && !mode.turn && !draft) return {};
-    const turnMs = input.turn_id[14] === "7" ? parseInt(input.turn_id.replaceAll("-","").slice(0,12),16) : null;
-    if (!row && !draft && turnMs !== null && !mode.active &&
+    if (!row && !mode.turn && !draft && !kiro.active && !frozen) return {};
+    if (!row && !draft && !kiro.active && !frozen && turnMs !== null && !mode.active &&
         reader.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='frontdesk_switches'").get() &&
         !selectedAt(reader,root,input.session_id,turnMs)) return {};
     const skill = await findSkill?.(input.cwd);
@@ -94,30 +113,45 @@ export async function route(input, ready = routingReady, lookupError = transferE
       // Recover a missed submission callback before allowing a tool or a final.
       // A switch clicked while a turn is already running applies to the next input.
       db = registry();
-      if (!draft && turnMs !== null && !selectedAt(db,root,input.session_id,turnMs)) return {};
+      if (!draft && !kiro.active && !frozen && turnMs !== null && !selectedAt(db,root,input.session_id,turnMs)) return {};
       const current = await readTurn(input.cwd,input.session_id,input.turn_id);
       if (!current) return event === "Stop" ? {continue:false,stopReason:"无法核对此回合的 agy 接单状态。"} : deny("无法核对此回合的 agy 接单状态。");
-      if (turnMs === null && !selectedAt(db,root,input.session_id,(current.startedAt ?? Date.now()/1000)*1000)) return {};
+      if (!kiro.active && !frozen && !draft && turnMs === null && !selectedAt(db,root,input.session_id,(current.startedAt ?? Date.now()/1000)*1000)) return {};
       const user = current.items.findLast(i=>i.type==="userMessage");
       const explicit = user && requestedTask(user.content,skill);
       if (!user || explicit === "" || explicit?.trim().toLowerCase() === "off") return {};
       if (!await ready(input.cwd)) return {};
-      if (draft && !changeFrontdesk(db,root,input.session_id,true,draft.control,mode,!!draft.full_execution,draft).active) return {};
-      admit(db,key);
+      const command=parseKiro(user.content,skill);
+      if (frozen || command || (explicit===null && (kiro.active || draft?.model))) register(command,draft);
+      else {
+        if (draft && !changeFrontdesk(db,root,input.session_id,true,draft.control,mode,!!draft.full_execution,draft).active) return {};
+        admit(db,key);
+      }
       row = flow(db,key);
     }
     const binding = inputBinding(db ?? reader,key);
     const final = finalReceipt(db ?? reader,key,binding?.user_hash);
+    const label=frozen ? (frozen.kind==="crew" ? "Crew":"Kiro") : "agy";
+    const submit=frozen ? "relay_submit" : "agy_submit";
     if (event === "PreToolUse") {
-      if (isCoordinator(input.tool_name || "")) return {};
+      if (frozen) {
+        const name=input.tool_name ?? "";
+        if (/^(?:mcp__[\w-]*agy[-_]local__)?(?:relay_(?:open|status|submit|review|perform|quota)|agy_status)$/.test(name) ||
+            /(?:^|__)(?:tool_search|search_tools|update_running_summary)$/.test(name)) return {};
+        if (row.phase==="work" && !final && !frozen.pending && !isCoordinator(name) && !frozen.full &&
+            ["once","chat","select"].includes(frozen.kind)) return {};
+        return deny(final ? "本轮已有最终回执，请逐字回复。" : row.error || relayRule);
+      }
+      if (isCoordinator(input.tool_name || "") || /^(?:mcp__[\w-]*agy[-_]local__)?relay_(?:open|status|submit|review|perform|quota)$/.test(input.tool_name || "")) return {};
       if (row.phase === "work" && !final) return {};
       return deny(final ? "本轮已有 agy 最终回执。请逐字回复。" : row.error || intake);
     }
     if (final) {
       const exact = JSON.parse(final.gaps ?? "[]").includes("AGY_EXACT_TEXT");
-      const decision = await deliveryDecision(input,final.answer,binding,readTurn,exact);
+      const decision = await deliveryDecision(input,final.answer,binding,readTurn,exact || !!frozen);
+      if (frozen && decision?.systemMessage) decision.systemMessage=decision.systemMessage.replaceAll("agy",label);
       if (decision) return decision;
-      if (row.corrections) return uncertain();
+      if (row.corrections) return frozen ? {systemMessage:"请核对已有 "+label+" 回执，未自动重发。"} : uncertain();
     } else if (row.phase === "failed" && row.error) {
       if (String(input.last_assistant_message ?? "").replaceAll("\r\n","\n") === row.error.replaceAll("\r\n","\n")) return {};
       return {continue:false,stopReason:row.error};
@@ -125,14 +159,14 @@ export async function route(input, ready = routingReady, lookupError = transferE
     db ??= registry();
     const failure = !final && await lookupError(input.cwd,input.session_id,input.turn_id);
     if (failure) {
-      const reason = "本轮 agy 转交未完成。" + String(failure).slice(0,500);
+      const reason = "本轮 "+label+" 转交未完成。" + String(failure).slice(0,500);
       db.prepare("UPDATE frontdesk_flow SET phase='failed',error=? WHERE root=? AND thread=? AND turn=?").run(reason,...key);
       return {continue:false,stopReason:reason};
     }
     if (row.corrections >= 3)
-      return {continue:false,stopReason:"宿主未能完成本轮 agy 接待或原文交付。请查看本轮工具记录。"};
-    const next = final ? "本轮有已保存的 agy 回执，但未找到最终消息。仅调用 agy_submit({}) 取回原文并输出一次，不要重新执行。" :
-      row.phase === "work" ? "本轮交办尚未验收。调用 agy_submit({}) 取回当前工作，核对已做操作。" + executionRule : intake;
+      return {continue:false,stopReason:"宿主未能完成本轮 "+label+" 接待或原文交付。请查看本轮工具记录。"};
+    const next = final ? "本轮有已保存的 "+label+" 回执，但未找到最终消息。仅调用 "+submit+"({}) 取回原文并输出一次，不要重新执行。" :
+      frozen ? relayRule : row.phase === "work" ? "本轮交办尚未验收。调用 agy_submit({}) 取回当前工作，核对已做操作。" + executionRule : intake;
     const reason = next + "\n接续编号 " + randomUUID();
     // Claim a continuation together with its hash. A concurrent callback or
     // a new user input must not reopen a delivered receipt.

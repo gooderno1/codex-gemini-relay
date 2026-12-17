@@ -36,7 +36,7 @@ jobs:
           node scripts/install.mjs --check --json
           node scripts/install.mjs --dry-run --json
           node scripts/install.mjs --json
-          node scripts/install.mjs --check --json | jq -e '.ok and ([.steps[].status] | all(. == "ready"))'
+          node scripts/install.mjs --check --json | jq -e '.ok and .clients.agy == "detected" and ([.steps[] | select(.id != "agy" and .id != "kiro-cli" and .id != "kiro-crew") | .status] | all(. == "ready"))'
           node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
           import path from "node:path";
@@ -52,6 +52,7 @@ jobs:
             assert.equal(hello.serverInfo.version, version);
             const {tools} = await rpc.request("tools/list");
             assert.ok(tools.some(t => t.name === "agy_submit"));
+            assert.ok(tools.some(t => t.name === "relay_submit"));
           } finally { await rpc.close(); }
           NODE
           node scripts/update.mjs --check --json | jq -e '.status == "current" and (.hooks.checks | length == 3)'

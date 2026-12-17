@@ -98,7 +98,7 @@ internal sealed partial class QuotaCard {
             var panel=panelMonitor.Read(host,area,dpi,out anchor,out view);
             bool small;
             ok=view==ChatSurface.Conversation && anchor!="pending" &&
-                !Place(area,dpi,Groups.Length,Groups.Sum(g=>g.rows.Length),out small,panel,false,false,cardMode.available).IsEmpty;
+                !Place(area,dpi,Groups.Length,Groups.Sum(g=>g.rows.Length),out small,panel,false,false,cardMode.available,0,Extra).IsEmpty;
         }
         if(ok || DateTime.UtcNow>=dockUntil) {
             Emit(new {kind="dock",attempt=dockAttempt,ok=ok});
@@ -151,7 +151,7 @@ internal sealed partial class QuotaCard {
             int w=Math.Min(area.Width,ToPixels(Math.Max(260,logicalWidth),scale));
             int rows=Groups.Sum(g=>g.rows.Length);
             int full=showHelp ? MeasureHelpHeight((int)(w/scale))+21*(cardMode.checks==null?0:cardMode.checks.Length)
-                : 126+24*Groups.Length+21*rows+BodyOffset(cardMode.available);
+                : 126+24*Groups.Length+21*rows+CurrentBodyOffset;
             int height=Math.Min(area.Height,ToPixels(full,scale));
             scrollLimit=Math.Max(0,full-(int)(height/scale));
             scroll=Math.Min(scroll,scrollLimit);

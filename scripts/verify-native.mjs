@@ -33,10 +33,11 @@ try {
   const {data}=await rpc.request("mcpServerStatus/list",{threadId:thread.id,serverName:"agy-local",detail:"full"});
   const server=data.find(s=>s.name==="agy-local");
   assert.equal(server?.runtimeStatus,"connected",server?.toolsError);
-  assert.equal(Object.keys(server.tools).length,7);
+  assert.equal(Object.keys(server.tools).length,13);
+  assert.ok(server.tools.relay_submit && server.tools.relay_perform);
   const value=await rpc.request("mcpServer/tool/call",{threadId:thread.id,server:"agy-local",tool:"agy_status",arguments:{}});
   assert.equal((value.result??value).structuredContent.active,false);
-  console.log("Codex app-server: 7 tools, blank synthetic chat inactive");
+  console.log("Codex app-server: 13 tools, blank synthetic chat inactive");
 }finally{await rpc.close();}
 const links=[];
 try {
@@ -48,7 +49,7 @@ try {
     assert.equal(hello.protocolVersion,protocolVersion);
     assert.equal(hello.serverInfo.version,version);
     pipe.send({jsonrpc:"2.0",method:"notifications/initialized"});
-    assert.equal((await pipe.request("tools/list",{})).tools.length,7);
+    assert.equal((await pipe.request("tools/list",{})).tools.length,13);
     assert.equal((await pipe.request("resources/list",{})).resources.length,2);
     assert.deepEqual(await pipe.request("ping",{}),{});
   }));

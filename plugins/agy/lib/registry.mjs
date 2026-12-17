@@ -1,3 +1,4 @@
+import { ensureKiro, disableKiro } from "./kiro-state.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -62,6 +63,7 @@ export function registry(create = false) {
       db.exec("COMMIT");
     } catch (error) { db.exec("ROLLBACK"); throw error; }
   }
+  ensureKiro(db);
   return db;
 }
 function modeOf(row) {
@@ -100,6 +102,7 @@ export function changeFrontdesk(db, root, thread, active, turn, previous, fullEx
     const record = db.prepare("INSERT OR IGNORE INTO frontdesk_switches(root,thread,control_turn,active,changed_ms,full_execution) VALUES(?,?,?,?,?,?)");
     if (previous.turn) record.run(root,thread,previous.turn,Number(previous.active),0,Number(!!previous.fullExecution));
     record.run(root,thread,turn,Number(active),draft?.changed_ms ?? Date.now(),Number(fullExecution));
+    if (active) disableKiro(db,root,thread);
     const saved = frontdeskMode(db,root,thread);
     if (saved.fullExecution !== fullExecution) throw new Error("当前聊天的执行模式已经改变，请重试。");
     db.exec("COMMIT");

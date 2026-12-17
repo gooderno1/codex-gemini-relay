@@ -86,7 +86,10 @@ export async function readLaunch() {
   const config = JSON.parse(value);
   if (config.CODEX_AGY_MAC_DIR !== directory || config.CODEX_HOME !== home ||
       !path.isAbsolute(config.CODEX_AGY_ROOT) || !path.isAbsolute(config.CODEX_AGY_CARD_NODE) ||
-      !path.isAbsolute(config.CODEX_AGY_CODEX_BINARY) || !path.isAbsolute(config.CODEX_AGY_BINARY) ||
+      !path.isAbsolute(config.CODEX_AGY_CODEX_BINARY) ||
+      (!config.CODEX_AGY_BINARY && !config.CODEX_AGY_KIRO_BINARY) ||
+      (config.CODEX_AGY_BINARY && !path.isAbsolute(config.CODEX_AGY_BINARY)) ||
+      (config.CODEX_AGY_KIRO_BINARY && !path.isAbsolute(config.CODEX_AGY_KIRO_BINARY)) ||
       !/^\d+\.\d+\.\d+$/.test(config.CODEX_AGY_RELEASE) || config.CODEX_AGY_QUOTA_WORKER !== "1") throw Error("看板启动配置不匹配，请重新安装。");
   return config;
 }

@@ -115,14 +115,26 @@ def office_text(source, kind, spec):
 def pdf_text(source, spec):
     logging.disable(logging.CRITICAL)
     try:
+        import pypdf
         from pypdf import PdfReader, filters
     except ImportError:
         reject("当前 Python 缺少可用的 pypdf，未读取 PDF，未安装任何依赖。", 3)
-    for name in ("ZLIB_MAX_OUTPUT_LENGTH", "LZW_MAX_OUTPUT_LENGTH", "RUN_LENGTH_MAX_OUTPUT_LENGTH",
-                 "MAX_ARRAY_BASED_STREAM_OUTPUT_LENGTH", "MAX_DECLARED_STREAM_LENGTH"):
-        limit = getattr(filters, name, None)
-        if isinstance(limit, int):
-            setattr(filters, name, min(16 * MIB, limit))
+    # pypdf 7 rejects changes to the old module constants when opening a reader.
+    if hasattr(pypdf, "overwrite_configuration") and hasattr(pypdf, "get_configuration"):
+        current = pypdf.get_configuration()
+        limits = {}
+        for name in ("zlib_maximum_output_length", "lzw_maximum_output_length", "run_length_maximum_output_length",
+                     "array_based_stream_maximum_output_length", "maximum_declared_stream_length"):
+            limit = getattr(current, name, None)
+            if isinstance(limit, int):
+                limits[name] = min(16 * MIB, limit)
+        pypdf.overwrite_configuration(**limits)
+    else:
+        for name in ("ZLIB_MAX_OUTPUT_LENGTH", "LZW_MAX_OUTPUT_LENGTH", "RUN_LENGTH_MAX_OUTPUT_LENGTH",
+                     "MAX_ARRAY_BASED_STREAM_OUTPUT_LENGTH", "MAX_DECLARED_STREAM_LENGTH"):
+            limit = getattr(filters, name, None)
+            if isinstance(limit, int):
+                setattr(filters, name, min(16 * MIB, limit))
     reader = PdfReader(source, strict=True)
     if reader.is_encrypted:
         reject("无法读取加密 PDF。")

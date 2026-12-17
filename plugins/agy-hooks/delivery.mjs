@@ -68,7 +68,7 @@ export async function deliveryDecision(input, answer, binding, readTurn, exact =
   if (visible) return checkDelivery(answer,visible.text,exact)==="different" ? warning() : {};
   if (input.stop_hook_active || after.some(i=>i.type==="agentMessage" && !i.phase && i.text?.trim())) return uncertain();
   const returned = after.some(i=>i.type==="mcpToolCall" && i.server==="agy-local" &&
-    ["agy_submit","agy_review","agy_perform"].includes(i.tool) && i.status==="completed" &&
+    ["agy_submit","agy_review","agy_perform","relay_submit","relay_review","relay_perform","relay_open"].includes(i.tool) && i.status==="completed" &&
     !i.error && !i.result?.isError && i.result?.structuredContent?.kind==="message" && i.result.structuredContent.text===answer);
   return returned ? null : uncertain();
 }

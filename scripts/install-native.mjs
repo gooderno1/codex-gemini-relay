@@ -7,6 +7,7 @@ import { materialize, windowsRuntime, scope } from "../plugins/agy/lib/windows.m
 import { exec } from "../plugins/agy/lib/process.mjs";
 import { version } from "../plugins/agy/lib/version.mjs";
 import { prepareLegacyUpgrade, workerPackage } from "./native-worker.mjs";
+import { compatibleCatalog } from "../plugins/agy/lib/worker-route.mjs";
 
 const source = fileURLToPath(new URL("../plugins/agy/",import.meta.url));
 const plugin = path.join(process.env.CODEX_HOME || path.join(homedir(),".codex"),"plugins/cache/codex-agy-local/agy",version);
@@ -44,8 +45,7 @@ export async function prepareWindows() {
   await exec(binary,["--check"],options);
   const worker = await workerPackage(source,runtime,true);
   const {stdout} = await exec(process.execPath,["--no-warnings",path.join(worker,"server.mjs"),"--native-catalog"],options);
-  const catalog = JSON.parse(stdout);
-  if (catalog.initialize.serverInfo.version!==version || catalog["tools/list"].tools.length!==7) throw Error("Unexpected tool catalog");
+  if (!compatibleCatalog(stdout,version)) throw Error("Unexpected tool catalog");
   entry.command=binary;
   entry.args=["--mcp",process.execPath,worker,await materialize("Tools",".json",Buffer.from(stdout)),scope];
   const next = JSON.stringify(config,null,2)+"\n";

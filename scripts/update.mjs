@@ -102,7 +102,7 @@ async function update(checkOnly, expectedVersion) {
     if (!entry || path.relative(root, await realpath(entry.root)) !== "")
       throw Error("请从 Codex 已登记的原安装目录更新。可用 codex plugin marketplace list --json 查看目录。");
     const before = await installed();
-    if (!before) throw Error("尚未安装 agy。请先运行 node scripts/install.mjs。");
+    if (!before) throw Error("尚未安装 Relay 插件。请先运行 node scripts/install.mjs。");
     const readRelease = async () => {
       const top = await git(["rev-parse","--show-toplevel"], "原安装目录需要是 Git 克隆。请按安装指南检查来源。");
       if (path.relative(root,await realpath(top)) !== "") throw Error("安装目录与 Git 仓库根目录不一致。");
@@ -172,7 +172,8 @@ async function update(checkOnly, expectedVersion) {
         if (JSON.parse(output).version !== after.version) throw Error();
       } catch { cardNotice = "组件尚未切换，可在原安装目录运行 npm run quota:card -- start 重试。"; }
     }
-    return {...info, previous:before.version, installed:after.version, status:comparison === 0 ? "current" : "updated", hooks:result.hooks, cardNotice};
+    return {...info, previous:before.version, installed:after.version, status:comparison === 0 ? "current" : "updated",
+      clients:result.clients, hooks:result.hooks, cardNotice};
   } finally { lock?.close(); }
 }
 
@@ -191,6 +192,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
       if (result.status === "error") console.log("检查更新失败。" + result.message);
       else console.log(labels[result.status] + "。已安装 " + result.installed + "，最新正式版 " + result.latest + "。");
       if (result.status === "updated") console.log("在 Codex 选择「文件 → 新建窗口」加载新版。");
+      if (result.clients?.agy === "blocked") console.log("agy 的订阅配置未通过检查，启用 agy 前请核对超额计费和 API 环境。");
       if (result.hooks) console.log("安装目录 Hooks · " + (result.hooks.hint || "三项已就绪。"));
       if (result.cardNotice) console.log(result.cardNotice);
     }

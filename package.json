@@ -1,6 +1,6 @@
 {
   "name": "codex-gemini-relay",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -10,12 +10,14 @@
     "test": "node --test test/*.test.mjs",
     "verify:mac": "node scripts/verify-mac-chat.mjs",
     "verify:live": "node scripts/verify-live.mjs",
+    "verify:kiro": "node scripts/verify-kiro-relay.mjs --installed",
+    "verify:crew": "node scripts/verify-kiro-relay.mjs --installed --crew-only",
     "quota:panel": "node scripts/quota-panel.mjs",
     "quota:card": "node plugins/agy/overlay/overlay.mjs",
     "doctor": "node scripts/install.mjs --check",
     "install:agy": "node scripts/install.mjs",
     "update:agy": "node scripts/update.mjs"
   },
-  "description": "Plan and review with Gemini in Antigravity CLI while Codex executes in the same Codex desktop chat on macOS and Windows.",
+  "description": "Coordinate development with Antigravity or Kiro in Codex Desktop, with scoped reviews and Windows Crew jobs.",
   "license": "MIT"
 }

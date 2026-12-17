@@ -65,7 +65,9 @@ struct Dashboard: View {
     @DockPreference private var dockSummary: Bool? = nil
     private var attached: Bool { model.placement.isAttached }
     private var mode:JSON { model.mode }
-    private var ready:Bool { mode.string("hookState") == "ready" }
+    private var kiro:Bool { mode.flag("kiro") }
+    private var provider:String { kiro ? "Kiro" : "agy" }
+    private var ready:Bool { mode.string("hookState") == "ready" && (!kiro || mode.flag("kiroReady")) }
     private var pending:Bool { mode.flag("active") && !ready }
     private var label:String {
         if ready { return "Hooks 已就绪 · 3/3" }
@@ -75,10 +77,10 @@ struct Dashboard: View {
         return ChatTarget.isTrusted ? "暂未识别当前聊天" : "聊天开关需要辅助功能权限"
     }
     private var next:String {
-        if !mode.flag("available") { return "在目标聊天输入 /agy 或 /agyoff 切换接待。" }
+        if !mode.flag("available") { return "在目标聊天输入 /agy 或 /kiro 开启接待。" }
         if !model.canChange && !model.changing { return "只读 · 请切回目标聊天后重试" }
         if pending { return mode.flag("newChat") && mode.string("hookState").isEmpty ? "发送首条消息时确认项目" : "三项 Hooks 就绪后，普通消息才能自动转交。" }
-        return (mode.flag("newChat") ? "首条消息" : "下一轮") + " · " + (!mode.flag("active") ? "Codex 直接回复" : mode.flag("fullExecution") ? "agy 执行并验收" : "Codex 执行，agy 验收")
+        return (mode.flag("newChat") ? "首条消息" : "下一轮") + " · " + (!mode.flag("active") ? "Codex 直接回复" : mode.flag("fullExecution") ? provider + " 执行并验收" : "Codex 执行，" + provider + " 验收")
     }
     private func icon(_ symbol:String,_ label:String,_ run:@escaping ()->Void) -> some View {
         Button(action:run) { Image(systemName:symbol).frame(width:21,height:24).contentShape(Rectangle()) }
@@ -124,7 +126,9 @@ struct Dashboard: View {
     }
 
     private var chat:some View {
-        VStack(alignment:.leading,spacing:0) {
+        let selection = kiro ? "kiro" : mode.flag("active") ? "agy" : "codex"
+        let token = mode.string("token")
+        return VStack(alignment:.leading,spacing:0) {
             Button {
                 model.hooksOpen.toggle()
                 if model.hooksOpen { model.action("refreshHooks") }
@@ -146,10 +150,42 @@ struct Dashboard: View {
                 }.padding(8).background(subtle,in:RoundedRectangle(cornerRadius:8)).padding(.vertical,4)
             }
             if mode.flag("available") {
-                switchRow(pending ? "接待已选 · 待生效" : mode.flag("newChat") ? "首条起由 agy 接待":"本聊天由 agy 接待",
-                          "active","reception")
-                switchRow(pending && mode.flag("fullExecution") ? "全量执行 · 待生效" : "agy 全量执行",
-                          "fullExecution","fullExecution")
+                Picker("接待",selection:Binding(get:{ selection },set:{ choice in
+                    guard choice != selection && token == mode.string("token") else { return }
+                    let useKiro = choice == "kiro" || (choice == "codex" && kiro)
+                    model.action(useKiro ? "kiro" : "reception")
+                })) {
+                    Text("Codex").tag("codex")
+                    Text("agy").tag("agy")
+                    Text("Kiro").tag("kiro")
+                }.pickerStyle(.segmented).labelsHidden().disabled(!model.canChange)
+                    .help("切换接待方后由 Codex 执行。Kiro 会收到本聊天后续开发任务和必要的执行证据。")
+                if mode.flag("active") {
+                    switchRow(pending && mode.flag("fullExecution") ? "全量执行 · 待生效" : provider + " 全量执行",
+                              "fullExecution",kiro ? "kiroFull" : "fullExecution")
+                }
+                if kiro {
+                    Menu {
+                        ForEach(mode.rows("models").map { $0.string("id") },id:\.self) { id in
+                            let item = mode.rows("models").first { $0.string("id") == id }
+                            Button(item?.string("label") ?? id) {
+                                guard token == mode.string("token") else { model.notice = "聊天已改变，请重新选择模型。"; return }
+                                model.action("kiroModel:" + id)
+                            }
+                        }
+                        Divider()
+                        Button("刷新可用模型") { if token == mode.string("token") { model.action("kiroModels") } }
+                    } label: {
+                        Text(mode.string("model")).lineLimit(1).truncationMode(.middle)
+                    }.disabled(!model.canChange).help("选择 Kiro 模型，显示上下文长度和消耗倍率")
+                }
+            }
+            if kiro || !mode.string("credits").isEmpty || !model.kiroCredits.isEmpty {
+                VStack(alignment:.leading,spacing:3) {
+                    Text(mode.string("credits").isEmpty ? model.kiroCredits : mode.string("credits"))
+                        .monospacedDigit().fixedSize(horizontal:false,vertical:true)
+                    Link("Kiro 余额未获取 · 打开用量页",destination:URL(string:"https://app.kiro.dev/account/usage")!)
+                }.font(.system(size:11.5)).padding(.vertical,5)
             }
             Text(model.changing ? "正在核对当前聊天…" : next).font(.system(size:11.5))
                 .foregroundColor(.secondary).fixedSize(horizontal:false,vertical:true).padding(.vertical,3)
@@ -434,10 +470,10 @@ private struct Guide:View {
     }
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
-            section("当前聊天","打开接待后，agy 负责澄清、交办和验收，Codex 执行。打开全量执行后，agy 从下一轮起执行和验收。关闭接待也会关闭全量执行。")
-            Text("当前聊天可导出的历史、任务、支持的图片和相关工具记录会交给已登录的 agy。权限和拒绝决定仍由宿主控制。")
+            section("当前聊天","选择 agy 或 Kiro 接待后，默认由 Codex 执行，接待方负责澄清、交办和验收。打开全量执行后，接待方从下一轮起执行和验收。切换或关闭接待也会关闭全量执行。")
+            Text("agy 会收到当前聊天可导出的历史、任务、支持的图片和相关工具记录。Kiro 会收到开发任务和必要的执行证据。权限和拒绝决定仍由宿主控制。")
                 .foregroundColor(.secondary).lineSpacing(2)
-            Text("未识别聊天时，在原聊天输入 /agy 或 /agyoff。新聊天可以用 /agy 加任务直接交办。").foregroundColor(.secondary)
+            Text("未识别聊天时，在原聊天输入 /agy 或 /kiro 开启，输入 /agyoff 或 /kirooff 退出。").foregroundColor(.secondary)
             Hairline()
             section("订阅额度","时间按本地时区显示。首页约每两分钟刷新一次，点刷新图标可立即刷新。手动重置余次由服务提供。摘要显示各服务的最低剩余额度。")
             Hairline()

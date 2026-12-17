@@ -1,11 +1,11 @@
 {
   "name": "agy",
-  "version": "1.0.4",
-  "description": "发送 /agy 后在原聊天持续接待，发送 /agyoff 后恢复 Codex。支持 macOS 菜单栏与 Windows 托盘订阅额度看板。",
+  "version": "1.1.0",
+  "description": "在 Codex 原聊天用 /agy 或 /kiro 选择开发协作方，支持独立复核、单次授权、Crew 后台任务与订阅用量看板。",
   "skills": "./skills/",
   "interface": {
     "displayName": "agy 协作与额度",
-    "shortDescription": "agy 原文与双方订阅额度",
+    "shortDescription": "agy 与 Kiro 开发协作、Crew 任务和用量",
     "category": "Productivity",
     "brandColor": "#004DFC",
     "composerIcon": "./assets/relay.png",

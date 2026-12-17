@@ -35,7 +35,7 @@ function responseChannel(meta, sliceMs, task) {
         readers.delete(deliver);
         task.waits++;
         waiting.set(id, {meta, read, task});
-        resolve({kind:"waiting",waitId:id,text:"原 agy 任务仍在运行。立即调用 agy_submit({waitId:\""+id+"\"}) 接回同一次调用，保持等待。"});
+        resolve({kind:"waiting",waitId:id,text:(task.relay ? "原任务仍在运行。立即调用 relay_submit" : "原 agy 任务仍在运行。立即调用 agy_submit")+"({waitId:\""+id+"\"}) 接回同一次调用，保持等待。"});
       }, sliceMs);
       if (settled) deliver(); else readers.add(deliver);
     });
@@ -51,10 +51,10 @@ export function waitNative(meta, id, observe = () => {}) {
 }
 export function cancelAllNative() { for (const task of tasks.values()) task.cancel(); }
 export function nativeTask(meta) { return tasks.get(meta.threadId); }
-export function beginNative(meta, start, {sliceMs = 60_000, observe = () => {}} = {}) {
+export function beginNative(meta, start, {sliceMs = 60_000, observe = () => {},relay=false} = {}) {
   const controller = new AbortController();
   const channel = () => responseChannel(meta, sliceMs, task);
-  const task = { turn: meta.turnId, waits:0, channel, done: wait(), cancel() {
+  const task = { relay,turn: meta.turnId, waits:0, channel, done: wait(), cancel() {
     task.stopped = true;
     task.pending?.answer.resolve(false);
     controller.abort();
@@ -76,6 +76,10 @@ export function beginNative(meta, start, {sliceMs = 60_000, observe = () => {}} 
     // agy_perform takes "ticket". Preserve workId for existing clients.
     task.view = { kind:"work", ticket, workId:ticket, action, native:true,
       text:"这是 agy 本人已停在执行前的一次原生工具调用。仅当完整 action 属于本轮已有授权时，调用 agy_perform 原样传 ticket、action 和 decision=run；否则传 decision=stop。不要自己执行这个动作。若宿主拒绝则停止，不改用其他入口。ticket="+ticket+"\n"+JSON.stringify(action) };
+    if (request.provider==="kiro") {
+      task.view.provider="kiro";
+      task.view.text="Kiro 请求一次受控文件操作。仅按本轮用户授权用 relay_perform 传回原 ticket、action 和 run 或 stop，不能自行执行。ticket="+ticket+"\n"+JSON.stringify(action);
+    }
     task.next.resolve(task.view);
     const timer = setTimeout(() => answer.resolve(false), 60000);
     try {

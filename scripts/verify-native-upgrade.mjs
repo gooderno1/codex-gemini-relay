@@ -18,7 +18,7 @@ const home = path.join(base, ".codex"), market = "codex-agy-local";
 const cache = v => path.join(home, "plugins/cache", market, "agy", v);
 const legacy = "0.8.2", firstWorker = "0.8.3", mediaWorker = "0.8.4", routedWorker = "0.8.5";
 const first09 = "0.9.0", previous = "0.9.1";
-assert.match(version,/^1\.0\.(0|[1-9]\d*)$/, "Revisit native upgrade coverage for a new worker generation");
+assert.match(version,/^1\.1\.(0|[1-9]\d*)$/, "Revisit native upgrade coverage for a new worker generation");
 const next = version.replace(/\d+$/, n => String(Number(n) + 1));
 const files = ["plugins", "scripts", "desktop-prompts", "desktop-skills", ".agents", "package.json"];
 const pages = [["ui.html", "main.html"], ["frontdesk.html", "frontdesk.html"]];
@@ -74,7 +74,7 @@ async function connect({ command, args }, expected) {
   const hello = await rpc.request("initialize", { clientInfo: { name: "probe-upgrade" }, protocolVersion: "2025-06-18" });
   assert.equal(hello.serverInfo.version, expected);
   rpc.send({ jsonrpc: "2.0", method: "notifications/initialized" });
-  assert.equal((await rpc.request("tools/list")).tools.length, 7);
+  assert.equal((await rpc.request("tools/list")).tools.length, expected.startsWith("1.1.") ? 13 : 7);
   return rpc;
 }
 

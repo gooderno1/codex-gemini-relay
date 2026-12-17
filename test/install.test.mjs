@@ -16,7 +16,7 @@ function fixture(overrides = {}) {
   const host = {
     platform: "win32", node: "24.0.0", sqlite: async () => {}, subscription: async () => {},
     hookStatus: async () => ({status:"action_required", hint:"设置 → Hooks"}),
-    findTool: async name => name, sameRoot: async () => true,
+    findTool: async name => { if (name.startsWith("kiro")) throw Error("optional"); return name; }, sameRoot: async () => true,
     fileStatus: async () => ({ market: registered ? "ready" : "missing", plugin: installed ? "ready" : "needed",
       hookPlugin: hooksInstalled ? "ready" : "needed" }),
     async run(binary, args) {
@@ -136,6 +136,48 @@ test("missing tools, incompatible platform or Node, and billing settings stop wr
   }
 });
 
+test("either CLI can install and repair the same plugin without probing the other subscription", async () => {
+  for (const platform of ["win32","darwin"]) {
+    for (const selected of [["agy"],["kiro-cli"],["agy","kiro-cli"],["kiro-cli","kiro-crew"],[]]) {
+      let subscriptions = 0;
+      const { host, writes } = fixture({
+        platform, macBoardStatus: async () => "ready",
+        findTool: async name => {
+          if (!["codex","git",...selected].includes(name)) throw Error("absent");
+          return name;
+        },
+        subscription: async () => { subscriptions++; },
+      });
+      const result = await install(["--skip-verify"], host);
+      assert.equal(result.ok, selected.length > 0);
+      assert.equal(subscriptions, selected.includes("agy") ? 1 : 0);
+      assert.equal(result.clients.kiro === "detected", selected.includes("kiro-cli"));
+      assert.equal(result.clients.crew === "detected", platform === "win32" && selected.includes("kiro-crew"));
+      if (!selected.length) {
+        assert.ok(result.steps.some(step => step.code === "CLIENT_MISSING"));
+        assert.deepEqual(writes, []);
+        continue;
+      }
+      assert.ok((await install(["--skip-verify"], host)).ok);
+      assert.equal(writes.filter(action => action === "plugin add agy@codex-agy-local --json").length, 1);
+      assert.ok(writes.every(action => !action.includes("kiro-cli") && !action.includes("kirocrew")));
+    }
+  }
+});
+
+test("an unsafe Antigravity setup stays blocked independently when Kiro is also installed", async () => {
+  const {host,writes} = fixture({
+    findTool: async name => name,
+    subscription: async () => { throw Error("overage"); },
+  });
+  const result = await install(["--check"], host);
+  assert.ok(result.ok);
+  assert.equal(result.clients.agy, "blocked");
+  assert.equal(result.clients.kiro, "detected");
+  assert.ok(result.steps.some(step => step.code === "SUBSCRIPTION_CONFIG" && step.status === "warning"));
+  assert.deepEqual(writes, []);
+});
+
 test("foreign marketplace, disabled plugin and customized desktop entries stop before changes", async () => {
   for (const code of ["MARKETPLACE_CONFLICT", "PLUGIN_DISABLED", "DESKTOP_CONFLICT"]) {
     const { host, writes } = fixture();
@@ -201,7 +243,8 @@ test("Mac upgrade without a compiler or with a custom board stops before replaci
 test("CLI returns JSON without creating user files; checks real billing settings in an isolated profile", { skip: !["win32", "darwin"].includes(process.platform) }, async () => {
   const home = await mkdtemp(path.join(tmpdir(), "relay-check-"));
   const env = { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: path.join(home, "codex"),
-    GEMINI_API_KEY: "", GOOGLE_API_KEY: "", GOOGLE_GENAI_USE_VERTEXAI: "", CODEX_AGY_CODEX_BINARY: process.execPath, CODEX_AGY_BINARY: process.execPath };
+    GEMINI_API_KEY: "", GOOGLE_API_KEY: "", GOOGLE_GENAI_USE_VERTEXAI: "", CODEX_AGY_CODEX_BINARY: process.execPath, CODEX_AGY_BINARY: process.execPath,
+    CODEX_AGY_KIRO_BINARY: path.join(home, "missing") };
   const script = fileURLToPath(new URL("../scripts/install.mjs", import.meta.url));
   const invoke = flags => promisify(execFile)(process.execPath, [script, ...flags, "--json", "--skip-verify"], { env });
   for (const flag of ["--check", "--dry-run"]) {
@@ -216,6 +259,10 @@ test("CLI returns JSON without creating user files; checks real billing settings
     assert.ok(JSON.parse(error.stdout).steps.some(s => s.code === "SUBSCRIPTION_CONFIG"));
     return error.code === 1;
   });
+  env.CODEX_AGY_KIRO_BINARY = process.execPath;
+  const combined = JSON.parse((await invoke(["--check"])).stdout);
+  assert.deepEqual([combined.clients.kiro, combined.clients.agy], ["detected","blocked"]);
+  assert.deepEqual(await readdir(home), [".gemini"]);
 });
 
 test("unknown flags and incompatible modes are rejected without probing or installing", async () => {

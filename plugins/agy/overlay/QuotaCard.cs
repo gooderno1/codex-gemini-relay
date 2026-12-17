@@ -126,7 +126,17 @@ public class HookCheck {
         }
     }
 }
+public class KiroOption {
+    public string id {get;set;}
+    public string label {get;set;}
+}
 public class CardMode {
+    public bool kiro {get;set;}
+    public bool kiroReady {get;set;}
+    public string credits {get;set;}
+    public string model {get;set;}
+    public KiroOption[] models {get;set;}
+    public string warning {get;set;}
     public bool newChat {get;set;}
     public bool projectUnverified {get;set;}
     public bool locating {get;set;}
@@ -144,6 +154,7 @@ public class CardMode {
     public string hookLabel {get;set;}
 }
 public class Snapshot {
+    public string kiro {get;set;}
     public CardOptions settings {get;set;}
     public bool open {get;set;} public bool preview {get;set;} public bool reset {get;set;}
     public bool probeDock {get;set;} public int attempt {get;set;} public bool ping {get;set;}
@@ -250,7 +261,7 @@ internal sealed class PointerButton : Button {
             if(Selector) {
                 var accent=IsTitle && !hover?palette.Ink:textInk;
                 using(var f=new Font(Font.FontFamily,(IsTitle?15:12)*s,IsTitle?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
-                    TextRenderer.DrawText(g,Text,f,new Rectangle(0,0,Width-(int)(11*s),Height),accent,flags|TextFormatFlags.HorizontalCenter);
+                    TextRenderer.DrawText(g,Text,f,new Rectangle(0,0,Width-(int)((IsTitle?11:15)*s),Height),accent,flags|TextFormatFlags.HorizontalCenter|TextFormatFlags.EndEllipsis);
                 float x=Width-(IsTitle?7:10)*s,y=Height/2f;
                 using(var pen=new Pen(accent,1.45f*s)) {
                     pen.LineJoin=LineJoin.Round;
@@ -340,6 +351,7 @@ internal sealed partial class QuotaCard : Form {
     private readonly CardHelpButton updateButton;
     private Process updateWindow;
     private readonly CardHelpButton modeButton;
+    private readonly CardHelpButton kiroButton, modelButton, balanceButton;
     private readonly CardHelpButton fullExecutionButton;
     private CardMode cardMode = new CardMode();
     private long sequence;
@@ -351,11 +363,11 @@ internal sealed partial class QuotaCard : Form {
     private static readonly string[,] Rules = {
         { "装好后", "首次安装或更新命令：文件 → 新建窗口。" },
         { "启用", "在设置 → Hooks 审阅并启用「登记本条消息」「核对接单与工具顺序」「核对最终回执」。" },
-        { "开启", "打开接待开关，或发送 /agy。" },
+        { "开启", "选 agy 或 Kiro，也可发 /agy 或 /kiro。" },
         { "更新", "点额度卡右上角的「更新」，查看版本并安装。" },
-        { "默认分工", "Codex 执行，agy 验收并回复。" },
-        { "全量执行", "打开开关，或单次指定 agy 执行。" },
-        { "切换", "关全量恢复交办；关接待或用 /agyoff 退出。" },
+        { "默认分工", "Codex 执行，接待方验收并回复。" },
+        { "全量执行", "打开后由接待方执行和验收。" },
+        { "切换", "关闭接待回到 Codex。切换时重置全量执行。" },
         { "权限", "沿用本聊天的授权和审批。" }
     };
     private Snapshot data;
@@ -368,6 +380,9 @@ internal sealed partial class QuotaCard : Form {
     private const int ValueWidth = 45, ResetWidth = 77, CompactNameWidth = 55, SetupHeight = 28;
     // No project means there is no safe switch target. Show a two-line explanation instead.
     private static int BodyOffset(bool available) { return available ? SetupHeight : -6; }
+    private string KiroMeter { get { return cardMode.credits ?? (data==null ? null : data.kiro); } }
+    private int Extra { get { return (cardMode.kiro ? 28 : 0) + (String.IsNullOrEmpty(KiroMeter) ? 0 : 48); } }
+    private int CurrentBodyOffset { get { return BodyOffset(cardMode.available)+Extra; } }
     private RelayPalette Palette {get{return new RelayPalette(dark);}}
     private Color Surface {get{return Palette.Surface;}}
     private Color Ink {get{return Palette.Ink;}}
@@ -468,7 +483,22 @@ internal sealed partial class QuotaCard : Form {
         updateButton = new CardHelpButton(onUpdateClick ?? OpenUpdateWindow, "更新");
         updateButton.Hint.SetToolTip(updateButton.Button, "检查 Codex Gemini Relay 更新");
         modeButton = new CardHelpButton(delegate { clickMode("reception"); }, "本聊天由 agy 接待");
-        fullExecutionButton = new CardHelpButton(delegate { clickMode("fullExecution"); }, "agy 全量执行");
+        kiroButton = new CardHelpButton(delegate { clickMode("kiro"); }, "Kiro 接待");
+        fullExecutionButton = new CardHelpButton(delegate { clickMode(cardMode.kiro ? "kiroFull" : "fullExecution"); }, "agy 全量执行");
+        modelButton = new CardHelpButton(delegate {
+            if (!Visible || !cardMode.kiro || pendingClick) return;
+            if (cardMode.models==null || cardMode.models.Length==0) {clickMode("kiroModels");return;}
+            string token=cardMode.token;
+            var menu=new ContextMenuStrip();
+            AddModels(menu,cardMode,delegate(string op) { if (token==cardMode.token) clickMode(op); });
+            menu.Closed+=delegate { BeginInvoke((Action)menu.Dispose); };
+            menu.Show(modelButton.Left,modelButton.Bottom);
+        },"Kiro 模型");
+        modelButton.Button.Selector=true;
+        balanceButton = new CardHelpButton(delegate {
+            try { Process.Start(new ProcessStartInfo("https://app.kiro.dev/account/usage"){UseShellExecute=true}); }
+            catch { Emit(new {kind="warning",text="请在 Kiro 账户页面查看用量"}); }
+        },"Kiro 余额未获取 · 查看 ↗");
         if (!live) return;
         headers = new HeaderReader(delegate(IntPtr source) {
             try { BeginInvoke((Action)delegate {
@@ -549,7 +579,8 @@ internal sealed partial class QuotaCard : Form {
                         pendingClick = false;
                         nextMode = DateTime.UtcNow.AddMilliseconds(update.cardMode.available ? 350 : Backoff());
                         if (update.cardMode.available) retryIndex=0;
-                        bool headerChanged = cardMode.available != update.cardMode.available || cardMode.hookState != update.cardMode.hookState;
+                        bool headerChanged = cardMode.available != update.cardMode.available || cardMode.hookState != update.cardMode.hookState ||
+                            cardMode.kiro != update.cardMode.kiro || cardMode.credits != update.cardMode.credits;
                         cardMode = update.cardMode;
                         if (!cardMode.available && !cardMode.newChat && cardMode.label=="正在识别当前聊天")
                             cardMode.locating=DateTime.UtcNow<resolvingUntil;
@@ -616,7 +647,7 @@ internal sealed partial class QuotaCard : Form {
     private static readonly Lazy<int> wideHelpHeight = new Lazy<int>(() => MeasureHelpHeight(260));
     private static readonly Lazy<int> narrowHelpHeight = new Lazy<int>(() => MeasureHelpHeight(188));
     private static readonly Lazy<int> firstStepsHeight = new Lazy<int>(() => MeasureHelpHeight(188, true));
-    internal static Rectangle Place(Rectangle host, int dpi, int groups, int rows, out bool small, Rectangle? panel = null, bool help = false, bool firstSteps = false, bool available = true, int checkCount = 0) {
+    internal static Rectangle Place(Rectangle host, int dpi, int groups, int rows, out bool small, Rectangle? panel = null, bool help = false, bool firstSteps = false, bool available = true, int checkCount = 0, int extra = 0) {
         float scale = dpi / 96f;
         int gap = ToPixels(12, scale), edge = ToPixels(8, scale);
         int border = Math.Max(1, ToPixels(1, scale));
@@ -627,7 +658,7 @@ internal sealed partial class QuotaCard : Form {
         int bottom = panel.HasValue ? panel.Value.Bottom : host.Top + ToPixels(341, scale);
         int top = bottom + gap;
         int wideHeight = 126 + 24 * groups + 21 * rows, narrowHeight = 118 + 40 * groups;
-        wideHeight += BodyOffset(available); narrowHeight += BodyOffset(available);
+        wideHeight += BodyOffset(available)+extra; narrowHeight += BodyOffset(available)+extra;
         if (firstSteps) wideHeight = narrowHeight = firstStepsHeight.Value;
         else if (help) { wideHeight = wideHelpHeight.Value; narrowHeight = narrowHelpHeight.Value; }
         if (help && !firstSteps) { wideHeight += 21*checkCount; narrowHeight += 21*checkCount; }
@@ -649,8 +680,8 @@ internal sealed partial class QuotaCard : Form {
     private static int ToPixels(int dip, float scale) { return (int)Math.Round(dip * scale); }
     private static int[] Box(Rectangle r) { return new[] { r.X, r.Y, r.Width, r.Height }; }
     private void ShowModeButton(CardHelpButton target, Rectangle bounds, string label, bool on, string state) {
-        string text = label + (state == null ? "" : " · " + state);
-        target.ScaleText(scale);
+        string text = (target==modeButton ? "本聊天由 agy 接待" : label) + (state == null ? "" : " · " + state);
+        target.ScaleText(label=="待生效" ? 0.83f*scale : scale);
         if (target.Bounds != bounds) target.Bounds = bounds;
         target.Button.Enabled = cardMode.available && !cardMode.readOnly && !pendingClick;
         target.Button.Token = cardMode.token;
@@ -658,9 +689,14 @@ internal sealed partial class QuotaCard : Form {
         target.Button.SwitchOn = on;
         target.Button.Dark = dark;
         target.Button.Text = text;
+        if (target==fullExecutionButton) target.Button.AccessibleName=cardMode.kiro ? "Kiro 全量执行" : "agy 全量执行";
         target.Button.AccessibleDescription = cardMode.hint == null ? text : text + "。" + cardMode.hint;
         string hint = cardMode.background ? "请先切回目标 Codex 聊天，再操作开关。" :
             cardMode.readOnly ? "按前台标题匹配。确认聊天标识后可在此切换，或在当前聊天使用 /agy。" : cardMode.hint;
+        if (!cardMode.readOnly && !cardMode.background) {
+            if (target==kiroButton) hint="开启后将本聊天后续开发任务和必要证据交给 Kiro，默认由 Codex 执行。关闭后回到 Codex。";
+            if (target==modeButton) hint="开启后将当前聊天可导出的历史和后续任务交给 agy。关闭后回到 Codex。";
+        }
         if (target.Hint.GetToolTip(target.Button) != (hint ?? "")) target.Hint.SetToolTip(target.Button, hint);
         target.Button.BackColor = Surface;
         target.Button.ForeColor = Ink;
@@ -695,6 +731,13 @@ internal sealed partial class QuotaCard : Form {
             draft || locating ? detail : noProject ? "尚未确认当前项目。点击重试。" : "未能读取当前项目的 Hooks，点击重试。";
         if (!cardMode.available && detail != null && detail.StartsWith("同名聊天"))
             hint += "可在当前聊天用 /agy 或 /agyoff 切换接待。";
+        if (pendingClick) {
+            state="checking"; label="正在核对接待设置"; action=""; hint="正在重新确认前台聊天和接待设置。";
+        } else if (!String.IsNullOrEmpty(cardMode.warning)) {
+            state="action_required"; label="Kiro 设置未更改"; action=""; hint=cardMode.warning;
+        } else if (cardMode.kiro && ready && !cardMode.kiroReady) {
+            state="action_required"; label="Kiro 需更新 Hooks"; action=""; hint="请更新插件并重新审阅三项 Hooks。";
+        }
         hookButton.ScaleText(scale);
         if (hookButton.Bounds != bounds) hookButton.Bounds = bounds;
         string text = action.Length==0 ? label : label + " · " + action;
@@ -765,18 +808,41 @@ internal sealed partial class QuotaCard : Form {
         if (showHelp) hookButton.Hide();
         else ShowHooks(new Rectangle(bounds.Left + inset,bounds.Top + ToPixels(34,scale),
             bounds.Width - 2 * inset, ToPixels(cardMode.available ? 24 : 47,scale)));
-        if (showHelp || !cardMode.available) { modeButton.Hide(); fullExecutionButton.Hide(); }
+        if (showHelp || !cardMode.available) { modeButton.Hide(); kiroButton.Hide(); fullExecutionButton.Hide(); }
         else {
             var modeBounds = new Rectangle(bounds.Left + inset,bounds.Top + ToPixels(33 + SetupHeight,scale),
                 bounds.Width - 2 * inset,ToPixels(28,scale));
-            bool pending = cardMode.active && cardMode.hookState != "ready";
-            string reception = cardMode.readOnly ? "接待开关 · 只读" : !pending ? (cardMode.newChat ? "首条起由 agy 接待" : "本聊天由 agy 接待") :
-                cardMode.hookState == "action_required" ? "接待已选 · 待生效" : "接待已选 · 待核验";
-            ShowModeButton(modeButton,modeBounds,reception,cardMode.active,cardMode.active ? "开" : "关");
+            bool pending = cardMode.active && (cardMode.hookState != "ready" || (cardMode.kiro && !cardMode.kiroReady));
+            bool agy=cardMode.active && !cardMode.kiro;
+            bool narrow=modeBounds.Width<210*scale;
+            var left=modeBounds;
+            left.Width=modeBounds.Width/2+(narrow && pending && agy ? ToPixels(4,scale):0);
+            var right=Rectangle.FromLTRB(left.Right,modeBounds.Top,modeBounds.Right,modeBounds.Bottom);
+            string reception=pending && agy ? (narrow ? "待生效" : "agy 待生效") : (narrow ? "agy" : "agy 接待");
+            ShowModeButton(modeButton,left,reception,agy,agy ? "开" : "关");
+            ShowModeButton(kiroButton,right,narrow ? "Kiro" : "Kiro 接待",cardMode.kiro,cardMode.kiro ? "开" : "关");
             modeBounds.Offset(0,ToPixels(29,scale));
             bool waiting = cardMode.fullExecution && (!cardMode.active || pending);
-            ShowModeButton(fullExecutionButton,modeBounds,waiting ? "全量执行 · 待生效" : "agy 全量执行",
+            ShowModeButton(fullExecutionButton,modeBounds,waiting ? "全量执行 · 待生效" : (cardMode.kiro ? "Kiro" : "agy")+" 全量执行",
                 cardMode.fullExecution && cardMode.active,waiting ? null : cardMode.fullExecution ? "开" : "关");
+        }
+        if (showHelp || !cardMode.kiro) modelButton.Hide();
+        else {
+            var list=cardMode.models ?? new KiroOption[0];
+            var item=list.FirstOrDefault(m=>m.id==cardMode.model);
+            modelButton.Button.Enabled=!cardMode.readOnly && !pendingClick;
+            modelButton.Button.Token=cardMode.token;
+            modelButton.Button.Text=item!=null && bounds.Width/scale>=300 ? item.label : cardMode.model;
+            modelButton.Button.AccessibleName="Kiro 模型 · "+(item==null ? cardMode.model : item.label);
+            modelButton.Hint.SetToolTip(modelButton.Button,item==null ? "点击刷新可用模型" : item.label+"，点击切换模型");
+            PlaceAction(modelButton,new Rectangle(bounds.Left+inset,bounds.Top+ToPixels(120,scale),
+                bounds.Width-2*inset,ToPixels(24,scale)),Ink);
+        }
+        if (showHelp || String.IsNullOrEmpty(KiroMeter)) balanceButton.Hide();
+        else {
+            balanceButton.Hint.SetToolTip(balanceButton.Button,KiroMeter+"。账户余额以 Kiro 官方用量页为准。");
+            PlaceAction(balanceButton,new Rectangle(bounds.Left+inset,bounds.Top+ToPixels(66+CurrentBodyOffset,scale),
+                bounds.Width-2*inset,ToPixels(23,scale)),Palette.Blue);
         }
     }
     private bool Follow(IntPtr host, Rectangle bounds) {
@@ -787,6 +853,7 @@ internal sealed partial class QuotaCard : Form {
             hookButton.Hide();
             updateButton.Hide();
             modeButton.Hide();
+            kiroButton.Hide(); modelButton.Hide(); balanceButton.Hide();
             fullExecutionButton.Hide();
             if (modeHost != IntPtr.Zero) ResetIdentity(IntPtr.Zero);
             showHelp = false;
@@ -806,6 +873,7 @@ internal sealed partial class QuotaCard : Form {
         hookButton.Hide();
         updateButton.Hide();
         modeButton.Hide();
+        kiroButton.Hide(); modelButton.Hide(); balanceButton.Hide();
         fullExecutionButton.Hide();
         showHelp = false;
         Hide();
@@ -848,11 +916,12 @@ internal sealed partial class QuotaCard : Form {
         lastDraft=false;
         lastProject = lastTitle = lastRoute = null;
         probing = pendingClick = reading = false; retryIndex = 0; nextMode = DateTime.MinValue;
-        modeButton.Button.Enabled = fullExecutionButton.Button.Enabled = false;
+        modeButton.Button.Enabled = fullExecutionButton.Button.Enabled = kiroButton.Button.Enabled = modelButton.Button.Enabled = false;
         if (headers != null) Emit(new {kind="cancel-read",sequence=sequence});
     }
     private void ProbeMode(string control) {
-        bool click = control == "reception" || control == "fullExecution";
+        bool click = control == "reception" || control == "fullExecution" || control == "kiro" || control=="kiroFull" ||
+            control=="kiroModels" || (control!=null && control.StartsWith("kiroModel:",StringComparison.Ordinal));
         var host = Desktop.ForegroundHost();
         if (headers == null || !Visible || host == IntPtr.Zero || modeHost != host || showHelp || pendingClick ||
             (click && (!cardMode.available || cardMode.readOnly || String.IsNullOrEmpty(cardMode.token)))) return;
@@ -919,12 +988,12 @@ internal sealed partial class QuotaCard : Form {
         var panel = panelMonitor.Read(host, area, dpi, out anchorMode, out view);
         var bounds = view == ChatSurface.Conversation ?
             Place(area, dpi, Groups.Length, Groups.Sum(g => g.rows.Length), out compact, panel, showHelp, false, cardMode.available,
-                cardMode.checks == null ? 0 : cardMode.checks.Length) : Rectangle.Empty;
+                cardMode.checks == null ? 0 : cardMode.checks.Length, Extra) : Rectangle.Empty;
         shortHelp = bounds.IsEmpty && showHelp && view == ChatSurface.Conversation;
         if (shortHelp) bounds = Place(area, dpi, Groups.Length, Groups.Sum(g => g.rows.Length), out compact, panel, true, true);
         if (bounds.IsEmpty && shortHelp) {
             showHelp = false;
-            bounds = Place(area, dpi, Groups.Length, Groups.Sum(g => g.rows.Length), out compact, panel, false, false, cardMode.available);
+            bounds = Place(area, dpi, Groups.Length, Groups.Sum(g => g.rows.Length), out compact, panel, false, false, cardMode.available,0,Extra);
         }
         string reason = Present(host, bounds, view, anchorMode);
         if (reason == null && !showHelp) ProbeMode(null);
@@ -1034,12 +1103,14 @@ internal sealed partial class QuotaCard : Form {
             g.DrawPath(border, outline);
         }
         if (showHelp) {
-            Label(g, "agy 使用说明", 12, 4, w - 47, 24, 14, ink, true, false);
+            Label(g, "接待使用说明", 12, 4, w - 47, 24, 14, ink, true, false);
             if (detached) ScrollBody(g,w,32);
             HelpRows(g, w, ink, true, shortHelp, cardMode.checks);
             return;
         }
-        float offset = BodyOffset(cardMode.available);
+        float offset = CurrentBodyOffset;
+        if (!String.IsNullOrEmpty(KiroMeter))
+            Label(g,KiroMeter,9,45+offset,w-18,19,w<230 ? 10 : 11,ink,false,false);
         float y = (compact ? 112 : 115) + offset;
         float resetWidth = !compact && w < 280 ? 72 : ResetWidth;
         float valueX = w - 11 - ValueWidth, resetX = valueX - resetWidth - 2;
@@ -1101,6 +1172,9 @@ internal sealed partial class QuotaCard : Form {
             if (settingsButton != null) settingsButton.Dispose();
             if (updateWindow != null) updateWindow.Dispose();
             if (modeButton != null) modeButton.Dispose();
+            if (kiroButton != null) kiroButton.Dispose();
+            if (modelButton != null) modelButton.Dispose();
+            if (balanceButton != null) balanceButton.Dispose();
             if (fullExecutionButton != null) fullExecutionButton.Dispose();
             if (closeButton != null) closeButton.Dispose();
             if (headers != null) headers.Dispose();
@@ -1269,7 +1343,7 @@ internal sealed partial class QuotaCard : Form {
                             }
                             controlsFit &= !card.hookButton.Bounds.IntersectsWith(card.modeButton.Bounds);
                             if (state == "action_required") controlsFit &= card.modeButton.Button.SwitchLabel.Contains("待生效");
-                            foreach (var control in new[] {card.modeButton,card.fullExecutionButton,card.helpButton,card.updateButton}) {
+                            foreach (var control in new[] {card.modeButton,card.kiroButton,card.fullExecutionButton,card.helpButton,card.updateButton}) {
                                 var button = control.Button;
                                 Size needed = TextRenderer.MeasureText(button.SwitchLabel ?? button.Text, button.Font, Size.Empty,
                                     TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
@@ -1285,11 +1359,25 @@ internal sealed partial class QuotaCard : Form {
                                 !card.updateButton.Bounds.IntersectsWith(card.modeButton.Bounds) &&
                                 !card.modeButton.Bounds.IntersectsWith(card.fullExecutionButton.Bounds);
                         }
+                        card.cardMode=new CardMode { available=true,active=true,kiro=true,kiroReady=true,
+                            hookState="ready",model="claude-sonnet-4.5",credits="上轮 0.0102 · 本聊天累计 1.25 点" };
+                        card.Follow(fixture.Handle,area);
+                        var activeTargets=new[]{card.modeButton,card.kiroButton,card.fullExecutionButton,card.modelButton,card.balanceButton};
+                        controlsFit &= activeTargets.All(a=>a.Visible && card.Bounds.Contains(a.Bounds) &&
+                            activeTargets.Count(b=>a.Bounds.IntersectsWith(b.Bounds))==1);
+                        controlsFit &= !card.modeButton.Button.SwitchOn && card.kiroButton.Button.SwitchOn;
+                        card.fullExecutionButton.Button.PerformClick();
+                        controlsFit &= clickedControl=="kiroFull";
+                        card.kiroButton.Button.PerformClick();
+                        controlsFit &= clickedControl=="kiro";
+                        card.modelButton.Button.PerformClick();
+                        controlsFit &= clickedControl=="kiroModels";
                     }
                 }
                 card.scale = 1;
                 card.cardMode = new CardMode {available = true, active = true, hookState = "ready"};
                 card.Follow(fixture.Handle, offscreen);
+                controlsFit &= !card.modelButton.Visible && !card.balanceButton.Visible && !card.kiroButton.Button.SwitchOn;
                 card.fullExecutionButton.Button.PerformClick();
                 executionToggle &= clickedControl == "fullExecution" && card.fullExecutionButton.Button.Text.Contains("关");
                 card.cardMode.fullExecution = true;

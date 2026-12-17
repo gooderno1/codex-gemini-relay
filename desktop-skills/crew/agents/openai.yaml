@@ -1,0 +1,5 @@
+interface:
+  display_name: "crew"
+  short_description: "使用本机 Kiro Crew 运行、查询或取消独立后台任务"
+policy:
+  allow_implicit_invocation: false

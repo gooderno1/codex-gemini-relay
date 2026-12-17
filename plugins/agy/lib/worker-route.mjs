@@ -31,8 +31,8 @@ const read = async f => JSON.parse(await readFile(f,"utf8"));
 // cannot recognize 1.0 releases and must retain their existing runtime.
 // The catalog and all artifacts are still checked independently below.
 function release(v) {
-  const stable = /^1\.0\.(0|[1-9]\d*)$/.exec(v);
-  if (stable && Number.isSafeInteger(Number(stable[1]))) return {major:1,minor:0,patch:Number(stable[1])};
+  const stable = /^1\.([01])\.(0|[1-9]\d*)$/.exec(v);
+  if (stable && Number.isSafeInteger(Number(stable[2]))) return {major:1,minor:Number(stable[1]),patch:Number(stable[2])};
   const match = /^0\.([89])\.(0|[1-9]\d*)$/.exec(v);
   if (!match) return;
   const minor = Number(match[1]), patch = Number(match[2]);
@@ -40,11 +40,13 @@ function release(v) {
   return {major:0,minor, patch};
 }
 // The native bridge serves its original catalog for the entire connection.
-// Require the identical v0.8.3 wire contract, except for the version label.
+// Two disjoint wire contracts. A worker cannot upgrade its transport's tool list.
 export function compatibleCatalog(data, version) {
   const catalog = JSON.parse(data);
   if (catalog.initialize?.serverInfo?.version !== version) return false;
   catalog.initialize.serverInfo.version = "0.8.3";
+  if (/^1\.1\./.test(version))
+    return sha(JSON.stringify(catalog)) === "103d3bca12dc5eeeb771daf6b3c819053266b4548e2bbfc839769e55869f7e67";
   return sha(JSON.stringify(catalog)) === "4662a1ab70b478da97b586321dbb36794a7763a65cd1071a0287d95afab48b2c";
 }
 
@@ -62,6 +64,7 @@ export async function replacement(entry, version, env = process.env) {
     const candidates = [];
     for (const v of await readdir(cache)) {
       const to = release(v);
+      if (from.major===1 && to?.minor!==from.minor) continue;
       if (!to || to.major !== from.major || to.minor < from.minor || (to.minor === from.minor && to.patch <= from.patch)) continue;
       const dir = path.join(cache,v);
       if (!(await lstat(dir)).isDirectory()) continue;

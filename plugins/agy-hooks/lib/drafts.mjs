@@ -3,20 +3,32 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { routeReader } from "./desktop-routes.mjs";
 
+import { defaultKiroModel, validModel } from "./kiro-commands.mjs";
+function withKiro(db) {
+  return db?.prepare("SELECT 1 FROM sqlite_schema WHERE name='kiro_drafts'").get()
+    ? "SELECT d.*,k.model,k.account FROM frontdesk_drafts d LEFT JOIN kiro_drafts k USING(control)"
+    : "SELECT *,NULL AS model,NULL AS account FROM frontdesk_drafts";
+}
 const hasDrafts = db => db?.prepare("SELECT 1 FROM sqlite_schema WHERE name='frontdesk_drafts'").get();
 const age = 24*60*60*1000;
 
 export function draftMode(db,root,header,selection) {
   const row = hasDrafts(db) && db.prepare(
-    "SELECT * FROM frontdesk_drafts WHERE client=? AND pid=? AND started=? AND window_id=? AND changed_ms>=?"
+    withKiro(db)+" WHERE client=? AND pid=? AND started=? AND window_id=? AND changed_ms>=?"
   ).get(selection.client,header.pid,header.started,selection.window,Date.now()-age);
+  if (row?.model && (!row.root || row.root===root)) return {active:true,provider:"kiro",model:row.model,revision:row.control,turn:row.control,fullExecution:!!row.full_execution,...(row.account ? {accountKey:row.account}:{})};
   const active = !!row?.active && (!row.root || row.root===root);
   return {turn:row?.control ?? null,active,fullExecution:active && !!row.full_execution};
 }
 
-export function toggleDraft(db,root,header,selection,previous,control) {
-  const full = control==="fullExecution";
-  const active = full || !previous.active;
+export function toggleDraft(db,root,header,selection,previous,control,options={}) {
+  const kiro=control.startsWith("kiro"), same=kiro===(previous.provider==="kiro");
+  const selecting=control.startsWith("kiroModel:");
+  const full=control==="fullExecution" || control==="kiroFull";
+  const active=full || selecting || !same || !previous.active;
+  const model=selecting ? control.slice(10) : options.model ?? previous.model ?? defaultKiroModel;
+  if (kiro && !validModel(model)) throw Error("Kiro 模型名称无效");
+  const revision="draft-"+randomUUID();
   const now = Date.now();
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -29,9 +41,11 @@ export function toggleDraft(db,root,header,selection,previous,control) {
       ON CONFLICT(client) DO UPDATE SET root=excluded.root,control=excluded.control,changed_ms=excluded.changed_ms,
       active=excluded.active,full_execution=excluded.full_execution WHERE control=? AND pid=excluded.pid
       AND started=excluded.started AND window_id=excluded.window_id`)
-      .run(selection.client,header.pid,header.started,selection.window,root,"draft-"+randomUUID(),
-        now,Number(active),Number(full && !previous.fullExecution),previous.turn);
+      .run(selection.client,header.pid,header.started,selection.window,root,revision,
+        now,Number(active && !kiro),Number(selecting ? !!previous.fullExecution : full && !(same && previous.fullExecution)),previous.turn);
     if (!result.changes) throw Error("草稿选择已改变");
+    db.prepare("DELETE FROM kiro_drafts WHERE control NOT IN (SELECT control FROM frontdesk_drafts)").run();
+    if (kiro && active) db.prepare("INSERT INTO kiro_drafts VALUES(?,?,?)").run(revision,model,options.accountKey ?? previous.accountKey ?? null);
     const mode=draftMode(db,root,header,selection);
     db.exec("COMMIT");
     return mode;
@@ -45,7 +59,7 @@ export async function findDraft(db,root,thread,turn,makeReader=routeReader,wait=
   // Desktop preallocates thread IDs before typing. Only the turn timestamp
   // tells us whether the user had already chosen reception at submission.
   const submitted=parseInt(turn.replaceAll("-","").slice(0,12),16);
-  const rows=db.prepare(`SELECT * FROM frontdesk_drafts WHERE active=1 AND (root=? OR root='')
+  const rows=db.prepare(`${withKiro(db)} WHERE (active=1 OR model IS NOT NULL) AND (root=? OR root='')
     AND changed_ms BETWEEN ? AND ?`).all(root,Date.now()-age,submitted);
   if (!rows.length) return null;
   const readers=new Map(), matches=new Map();

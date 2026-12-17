@@ -42,7 +42,7 @@ struct Card {
         }
         if (reading)
             return;
-        bool write = action == "reception" || action == "fullExecution";
+        bool write = modeAction(action);
         if (write && (prior == "null" || !yes(mode, "available") || yes(mode, "readOnly") ||
                       text(prior, "token").empty()))
             return;
@@ -60,6 +60,8 @@ struct Card {
                 auto next = get(result, "mode");
                 if (yes(next, "stale") && write)
                     warn("聊天已切换，请重新操作");
+                else if (write && !text(next, "warning").empty())
+                    warn(text(next, "warning"));
                 int wait = yes(next, "available") || yes(next, "newChat") ? 30000 : 1500;
                 if (text(next, "hookState") == "unknown")
                     wait = 3000;
@@ -378,20 +380,33 @@ struct Card {
                 apply(options);
             return;
         }
-        if (op == "display" && !menu) {
+        if (op == "kiroUsage") {
+            if ((INT_PTR)ShellExecuteW(nullptr, L"open", L"https://app.kiro.dev/account/usage",
+                                       nullptr, nullptr, SW_SHOWNORMAL) <= 32)
+                warn("无法打开浏览器，请在 Kiro 账户页面查看用量");
+            return;
+        }
+        if ((op == "display" || op == "models") && !menu) {
+            const bool models = op == "models";
+            if (models && (!yes(mode, "kiro") || clicking || get(window.drawing.request, "mode") != mode))
+                return;
             menu = true;
             RECT where{};
             for (auto& b : window.drawing.buttons)
-                if (b.action == "display")
+                if (b.action == op)
                     where = windowBounds(b.handle);
             S request = "{\"x\":" + num(where.left) + ",\"y\":" + num(where.bottom + px(3, window.dpi)) +
                         ",\"dpi\":" + num(window.dpi) + ",\"preview\":" + flag(window.preview) +
-                        ",\"detached\":" + flag(window.separate) + "}";
-            thread([this, request] {
-                auto result = visualCall(L"display", request);
-                post(dispatcher, [this, result] {
+                        ",\"detached\":" + flag(window.separate) + ",\"mode\":" + (models ? mode : "null") + "}";
+            thread([this, request, models, original = prior] {
+                auto result = visualCall(models ? L"models" : L"display", request);
+                post(dispatcher, [this, result, models, original] {
                     menu = false;
                     sensor.wake = true;
+                    if (models && !result.empty() && (prior != original || !modeAction(result))) {
+                        warn("聊天已切换，请重新选择模型");
+                        return;
+                    }
                     if (!result.empty())
                         action(result);
                 });
@@ -432,7 +447,7 @@ struct Card {
             refreshMode("refreshHooks");
             return;
         }
-        if (op == "reception" || op == "fullExecution") {
+        if (modeAction(op)) {
             if (!host || get(window.drawing.request, "mode") != mode)
                 return;
             // A background scan is useful for display only. A click from our
@@ -501,6 +516,7 @@ struct Card {
             displayMode = setField(displayMode, "background", "true");
         }
         S request = layoutRequest(area, dpi, w.separate, displayMode) + ",\"theme\":" + num(theme) +
+                    ",\"changing\":" + flag(clicking) +
                     ",\"settings\":{\"top\":" + flag(w.top) + "},\"help\":" + flag(help) +
                     ",\"detached\":" + flag(w.separate) + ",\"preview\":" + flag(w.preview) +
                     ",\"width\":" + num(w.logical) + ",\"scroll\":" + num(w.scroll) + "}";
@@ -589,7 +605,8 @@ struct Card {
                 ",\"modeActive\":" + flag(yes(m, "active")) + ",\"modeReadOnly\":" + flag(yes(m, "readOnly")) +
                 ",\"hookState\":" + get(m, "hookState", "null") + ",\"hookVisible\":" + target("hook") +
                 ",\"fullExecution\":" + flag(yes(m, "fullExecution")) +
-                ",\"fullExecutionVisible\":" + target("fullExecution") +
+                ",\"kiro\":" + flag(yes(m, "kiro")) +
+                ",\"fullExecutionVisible\":" + target(yes(m, "kiro") ? "kiroFull" : "fullExecution") +
                 ",\"paintedAt\":" + get(get(w.drawing.request, "data"), "checked", "null");
         }
         line += "}";

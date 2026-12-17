@@ -10,6 +10,12 @@ npm test
 
 The suite exercises reception and exit, project and chat isolation, execution mode selection, restrictions on scoped files, quota formatting, and reconciliation after a lost acknowledgement.
 
+## Kiro and Crew
+
+After installing both plugins and personally reviewing the three hooks, run `npm run verify:kiro`. Also run `node scripts/verify-kiro-relay.mjs --installed --auto-only` to test ordinary messages without a test instruction selecting the tool. Verify both messages use the same native session and that exiting returns the synthetic chat to Codex.
+
+On Windows with Crew installed, use `npm run verify:crew` for the two-turn submit and status flow. Run `node scripts/verify-crew-live.mjs --live` separately to check process lifetime and cancellation. Each live probe may consume subscription credits. [Kiro acceptance record](VERIFICATION-KIRO-1.1.0.md)
+
 ## One-turn assignments
 
 Run `node --test test/assignment*.test.mjs` for synthetic protocol, caching and error checks. On Windows, run `node scripts/verify-assignment.mjs` with the three previously reviewed Hooks to test the checkout, then use `--installed` after installing. This creates a disposable workspace-write chat. Check the running version, one approved edit and readback by agy, no actions on a quoted and negated example, and a separate default Codex tool call followed by agy review. Each turn must show one final reply matching the stored receipt. Inspect the sanitized report under `local_dev_work/assignment-*/report.json`.
