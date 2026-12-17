@@ -172,3 +172,16 @@ test("recorded activity and confirmed write results have different diagnostic la
   assert.equal(effectOf([],native({operation:"write",status:"ok"})),"written");
   assert.equal(effectOf([{type:"fileChange",status:"completed"}],[]),"written");
 });
+
+test("the receipt viewer separates routing problems from malformed replies",async t=>{
+  const {db,get,record}=await fixture(t);
+  const {key,hash,id}=record();
+  const stats=receiptStats(db,key,hash);
+  for (const [reason,expected] of [["assignment",/指派/],["mode",/模式/],["handoff",/Codex/],["protocol",/格式/]]) {
+    Object.assign(stats.data,{stage:"assignment",reason});
+    stats.save();
+    const {diagnostic}=await get(id);
+    assert.equal(diagnostic.stage,"指派核对");
+    assert.match(diagnostic.reason,expected);
+  }
+});

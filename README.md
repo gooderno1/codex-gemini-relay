@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.9.0`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `0.9.1`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -24,9 +24,9 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前账户安装 Codex Gemini Relay 0.9.0。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
+> 帮我在当前账户安装 Codex Gemini Relay 0.9.1。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.9.0 版本说明](docs/RELEASE-0.9.0.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[0.9.1 版本说明](docs/RELEASE-0.9.1.md)
 
 ### 在 macOS 终端或 Windows PowerShell 安装
 
@@ -55,9 +55,11 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 ## 更新已安装的插件
 
+**0.9.1 支持用自然语言指定本轮执行者。** 直接告诉 agy 这次由谁操作即可。agy 按整条消息判断意图，插件核对消息归属和操作权限。若无法切换，回执会说明原因和已有操作。配套 Hooks 保持 0.8.2，已审阅的三项无需重新确认。[本版说明](docs/RELEASE-0.9.1.md)
+
 **0.9.0 优先避免图片超限，恢复时保护已经执行的操作。** 插件按会话去重，历史图片按需读取，多图放不下时分批核验。若 agy 仍报告超限，仅在尚未使用工具或请求权限等安全条件下换会话恢复一次。有操作记录时先核对结果。在聊天内打开「订阅额度 → 查看本聊天最近回执」，可复制原文或脱敏诊断。[本版说明](docs/RELEASE-0.9.0.md)
 
-**本次「agy 接待 Hooks」升级到 0.8.2。** 更新后选择「文件 → 新建窗口」，到「设置 → Hooks」逐项审阅三项。插件不会代为确认。
+**从更早的 Hooks 升级到 0.8.2 时需要重新审阅。** 更新后选择「文件 → 新建窗口」，到「设置 → Hooks」逐项审阅三项。插件不会代为确认。
 
 **0.8.5 让已经打开的 Windows 聊天也能用上媒体超限修复。** 旧连接空闲后会在下次调用时核对新版并切换。可用 `agy_status` 返回的 `workerVersion` 确认实际运行版本。[升级说明](docs/RELEASE-0.8.5.md)
 

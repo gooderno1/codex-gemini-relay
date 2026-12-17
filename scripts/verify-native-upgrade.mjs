@@ -1,4 +1,4 @@
-// Windows integration check. Requires v0.8.2 through v0.8.5 tags, Git and Codex CLI.
+// Windows integration check. Requires v0.8.2 through v0.8.5 and v0.9.0 tags, Git and Codex CLI.
 // Use real installers and native pipes, but no sign-in, model calls or trust changes.
 import assert from "node:assert/strict";
 import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
@@ -17,6 +17,7 @@ const root = path.join(base, "Relay checkout"), project = path.join(base, "åˆæˆ
 const home = path.join(base, ".codex"), market = "codex-agy-local";
 const cache = v => path.join(home, "plugins/cache", market, "agy", v);
 const legacy = "0.8.2", firstWorker = "0.8.3", mediaWorker = "0.8.4", routedWorker = "0.8.5";
+const previous = "0.9.0";
 const next = version.replace(/\d+$/, n => String(Number(n) + 1));
 const files = ["plugins", "scripts", "desktop-prompts", "desktop-skills", ".agents", "package.json"];
 const pages = [["ui.html", "main.html"], ["frontdesk.html", "frontdesk.html"]];
@@ -159,14 +160,26 @@ try {
   await idle();
   console.log("Tagged 0.8.5 routed the live 0.8.3 pipe, with 0.8.4 still unmodified");
 
-  for (const name of files) await cp(path.join(repo, name), path.join(root, name), { recursive: true });
-  await mark(version);
-  const current = await install(version);
-  assert.notEqual(current.args[2], initial.args[2]);
+  // Exercise the actual 0.9.0 entry that existing chats still run. Unlike
+  // the older snapshots, it must pick up the new worker without a rewrite.
+  await unpack(previous);
+  const prior = await install(previous);
+  const originalPrior = await readFile(server(prior));
+  const priorPipe = await connect(prior, previous);
   assert.deepEqual(await readdir(cache(legacy)), ["server.mjs"]);
   assert.ok(!(await readFile(server(initial))).equals(previousEntry));
   assert.ok(!(await readFile(server(media))).equals(originalMedia));
   assert.ok(!(await readFile(server(routed))).equals(originalRouted));
+  await check(priorPipe, previous);
+  await check(earlier, previous, firstWorker);
+  await idle();
+
+  for (const name of files) await cp(path.join(repo, name), path.join(root, name), { recursive: true });
+  await mark(version);
+  const current = await install(version);
+  assert.notEqual(current.args[2], prior.args[2]);
+  assert.ok((await readFile(server(prior))).equals(originalPrior));
+  await check(priorPipe, version, previous);
   await check(stock, version, mediaWorker);
   await check(receivedPatch, version, routedWorker);
   await check(earlier, version, firstWorker);
@@ -182,11 +195,14 @@ try {
   const pinned = await connect(current, version);
   await check(pinned, version);
   await idle();
-  console.log("All five pipes reached worker", version, "after upgrade and forwarder repair");
+  console.log("All six pipes reached worker", version, "after upgrade and forwarder repair");
 
-  for (const name of ["package.json", "plugins/agy/.codex-plugin/plugin.json", "plugins/agy/.mcp.json"]) {
+  for (const name of ["package.json", "plugins/agy/.codex-plugin/plugin.json", "plugins/agy/.mcp.json",
+    "plugins/agy/ui.html", "plugins/agy/frontdesk.html", "plugins/agy/overlay/TrayHost.cs", "plugins/agy/overlay/WindowSettings.cs"]) {
     const file = path.join(root, name);
-    await writeFile(file, (await readFile(file, "utf8")).replaceAll(version, next));
+    const source = await readFile(file, "utf8");
+    assert.ok(source.includes(version), "Missing version in " + name);
+    await writeFile(file, source.replaceAll(version, next));
   }
   await mark(next);
   const latest = await install(next);
@@ -198,11 +214,12 @@ try {
     await check(earlier, next, firstWorker);
     await check(stock, next, mediaWorker);
     await check(receivedPatch, next, routedWorker);
+    await check(priorPipe, next, previous);
     await check(pinned, next, version);
     await check(fresh, next);
     await idle();
   }
-  console.log("All six pipes resumed on worker", next, "with both pages and agy_status verified");
+  console.log("All seven pipes resumed on worker", next, "with both pages and agy_status verified");
 } catch (error) {
   console.error("Upgrade check failed:", error.message, error.stdout?.slice(-1600));
   throw error;

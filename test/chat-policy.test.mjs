@@ -155,7 +155,8 @@ test("native dispatch binds the whole action, thread and turn and consumes an au
   const meta={threadId:"t",turnId:"u"};
   const r={toolCall:{kind:"execute",rawInput:{CommandLine:"node sum.cjs"}},options:[{kind:"allow_once",optionId:"allow"},{kind:"reject_once",optionId:"deny"}]};
   const view=await beginNative(meta,async dispatch=>({result:await dispatch(r,async()=>true,"u")}));
-  const args={ticket:view.workId,decision:"run",action:view.action};
+  assert.ok(view.ticket && view.ticket===view.workId);
+  const args={ticket:view.ticket,decision:"run",action:view.action};
   await assert.rejects(performNative({...meta,turnId:"other"},args));
   await assert.rejects(performNative(meta,{...args,action:{...args.action,input:{CommandLine:"other"}}}));
   assert.deepEqual(await performNative(meta,{...args,decision:"stop"}),{result:"deny"});

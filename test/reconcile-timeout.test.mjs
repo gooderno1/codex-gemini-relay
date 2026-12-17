@@ -41,7 +41,8 @@ async function lostAcknowledgement(t,fullExecution,media=false) {
         throw Object.assign(new Error("没有收到最终回执"),{code:"AGY_PROMPT_DISCONNECTED"});
       }
       assert.equal(opts.relayOnly,true);
-      if (blocks[0].text.includes('"kind":"self"')) return JSON.stringify({kind:"self",instruction:"这次 agy 亲自执行"});
+      const route = blocks[0].text.match(/\{"kind":"self","assignmentId":"[0-9a-f]+"\}/);
+      if (route) return route[0];
       reviews++;
       return JSON.stringify({kind:"message",text:"读回一行结果。"});
     }}),

@@ -73,7 +73,8 @@ export function beginNative(meta, start, {sliceMs = 60_000, observe = () => {}} 
     const ticket = randomUUID(), answer = wait();
     const action = { kind:call.kind, input:call.rawInput, locations:call.locations || [] };
     task.pending = { ticket, action, answer, check };
-    task.view = { kind:"work", workId:ticket, action, native:true,
+    // agy_perform takes "ticket". Preserve workId for existing clients.
+    task.view = { kind:"work", ticket, workId:ticket, action, native:true,
       text:"这是 agy 本人已停在执行前的一次原生工具调用。仅当完整 action 属于本轮已有授权时，调用 agy_perform 原样传 ticket、action 和 decision=run；否则传 decision=stop。不要自己执行这个动作。若宿主拒绝则停止，不改用其他入口。ticket="+ticket+"\n"+JSON.stringify(action) };
     task.next.resolve(task.view);
     const timer = setTimeout(() => answer.resolve(false), 60000);

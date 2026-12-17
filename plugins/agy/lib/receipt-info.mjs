@@ -5,8 +5,9 @@ import { readModeRegistry } from "./registry.mjs";
 
 // Keep support data separate from the original reply and from the tool log.
 // Persist only numbers and fixed enums. Never copy native errors into diagnostics.
-const stages = {start:"准备", intake:"接待", full:"全量执行", self:"亲自执行", review:"验收", batch:"图片核验", repair:"格式修复"};
+const stages = {start:"准备", intake:"接待", full:"全量执行", self:"亲自执行", review:"验收", batch:"图片核验", repair:"格式修复", assignment:"指派核对"};
 const reasons = {ok:"已取得答复", media:"媒体超限", executor:"执行器异常", protocol:"回执格式异常",
+  assignment:"本轮指派依据不匹配", handoff:"未确认交给 Codex 的步骤", mode:"当前模式或阶段不允许切换执行者",
   disconnect:"连接中断", denied:"操作已拒绝", interrupted:"任务中断", batch:"图片核验未完成",
   incomplete:"答复不完整", service:"本地服务异常", recovered:"媒体超限已恢复", unknown:"未知"};
 const evidence = {none:"未发现操作记录", read:"发现读取记录", possible:"操作可能已生效", written:"写入工具报告完成"};
@@ -30,6 +31,7 @@ export function receiptStats(db,key,hash) {
 }
 export function describeFailure(e) {
   return ({AGY_MEDIA_LIMIT:"media", AGY_EXECUTOR_ERROR:"executor", AGY_PROMPT_DISCONNECTED:"disconnect",
+    AGY_ASSIGNMENT:"assignment", AGY_HANDOFF:"handoff", AGY_MODE:"mode",
     AGY_BATCH_FAILED:"batch", AGY_FORMAT:"protocol", AGY_INTERRUPTED:"interrupted"})[e.code] ??
     (e.message?.startsWith("Incomplete Antigravity turn:") ? "incomplete" : "service");
 }

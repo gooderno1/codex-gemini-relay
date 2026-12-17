@@ -1,3 +1,4 @@
+import { askDecision } from "../plugins/agy/lib/decision.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -6,7 +7,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { rootKey } from "../plugins/agy/lib/history.mjs";
 import { registry, changeFrontdesk, frontdeskMode, claim, saveReply } from "../plugins/agy/lib/registry.mjs";
-import { flow, admit, bindUser, finalReceipt, assignWork, executionEvents, newEvidence, parseDecision, askDecision } from "../plugins/agy/lib/workflow.mjs";
+import { flow, admit, bindUser, finalReceipt, assignWork, executionEvents, newEvidence } from "../plugins/agy/lib/workflow.mjs";
 import { route } from "../plugins/agy-hooks/hook.mjs";
 import { hasRoutingHooks, hookStatus } from "../plugins/agy/lib/routing.mjs";
 
@@ -113,8 +114,7 @@ test("readiness distinguishes missing, disabled and unreviewed hooks from an unr
   assert.equal((await hookStatus("fixture", rpc, true)).status, "unknown");
 });
 test("malformed agy decisions cannot become a final or an executable instruction",async()=>{
-  assert.equal(parseDecision("请 Codex 做这件事"),null);
-  assert.equal(parseDecision('{"kind":"work","text":"读取","evidence":"shell"}'),null);
+  await assert.rejects(askDecision(async()=>'{"kind":"work","text":"读取","evidence":"shell"}',assert.fail,""),{code:"AGY_FORMAT"});
   assert.deepEqual(await askDecision(async()=>"甲\n\n乙",async()=>'{"kind":"message","text":"甲\\n\\n乙"}',"x"),{kind:"message",text:"甲\n\n乙"});
   await assert.rejects(askDecision(async()=>"NO",async()=>'{"kind":"message","text":"YES"}',"x",{strict:true}),{code:"AGY_FORMAT"});
   for(const raw of ['{"kind":"work","text":"写入"}',"已发送。","⚠ agent executor error: bad"]) {
@@ -124,18 +124,4 @@ test("malformed agy decisions cannot become a final or an executable instruction
   assert.equal((await askDecision(async()=>"这是合成术语的定义。",async()=>assert.fail("extra prompt"),"x",
     {mode:"intake",allowProse:true,userTask:"什么是合成术语？"})).text,"这是合成术语的定义。");
   await assert.rejects(askDecision(async()=>"格式错误",async()=>"仍然错误","x"),/未返回/);
-});
-test("personal execution needs the current user's instruction and cannot silently hand off work",()=>{
-  const self=JSON.stringify({kind:"self",instruction:"这次 agy 你自己全程完成"});
-  assert.deepEqual(parseDecision(self,{mode:"intake",userTask:"写个文件。这次 agy 你自己全程完成。"}),{kind:"self"});
-  assert.equal(parseDecision(self,{mode:"intake",userTask:"按之前的主题写个文件。"}),null);
-  assert.equal(parseDecision(self),null);
-  assert.equal(parseDecision('{"kind":"self","instruction":"写个文件"}',{mode:"intake",userTask:"写个文件"}),null);
-  const fallback={kind:"work",evidence:"tools",text:"向宿主申请这次操作"};
-  assert.equal(parseDecision(JSON.stringify(fallback),{mode:"self"}),null);
-  const handoff="这次操作缺权限时交给 Codex 申请";
-  assert.deepEqual(parseDecision(JSON.stringify({...fallback,handoff}),{mode:"self",userTask:handoff}),fallback);
-  assert.equal(parseDecision(JSON.stringify({...fallback,handoff}),{mode:"full",userTask:handoff}),null);
-  assert.equal(parseDecision(JSON.stringify({...fallback,handoff:"交给 Codex"}),{mode:"self",userTask:"不要交给 Codex 处理"}),null);
-  assert.equal(parseDecision('{"kind":"self","instruction":"亲自执行"}',{mode:"intake",userTask:"不要让 agy 亲自执行"}),null);
 });

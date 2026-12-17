@@ -12,7 +12,8 @@ import { createMediaPlan } from "./media-plan.mjs";
 import { receiptStats, describeFailure, effectOf } from "./receipt-info.mjs";
 import { recoveryReason, failureText, detachSession } from "./turn-errors.mjs";
 import { requestedTask, modeText, userText } from "./invocation.mjs";
-import { admit, bindUser, inputBinding, flow, finalReceipt, askDecision, intakePrompt, selfPrompt, reviewPrompt, workView, assignWork, executionEvents, newEvidence } from "./workflow.mjs";
+import { admit, bindUser, inputBinding, flow, finalReceipt, workView, assignWork, executionEvents, newEvidence } from "./workflow.mjs";
+import { askDecision, intakePrompt, selfPrompt, reviewPrompt } from "./decision.mjs";
 import { hookStatus, routingReady, setupHint } from "./routing.mjs";
 import { inspectTurnPolicy, policyMode, readTurnPolicy } from "./chat-policy.mjs";
 import { scopedFile, scopedTarget } from "./scoped-files.mjs";
@@ -245,12 +246,13 @@ export async function submit(cwd, metadata, openPage = false, review = null, dis
       stats.data.requests++;
       return peer.ask(blocks);
     };
-    // Never use the executing agent for a retry. Only the sandboxed frontdesk
-    // profile can see a formatting request or a batch of images.
+    // Formatting, image extraction and assignment checks cannot call tools
+    // or inherit the executing agent's history.
     async function isolate(stage,blocks) {
       const prior=stats.data.stage;
       stats.data.stage=stage;
-      stats.data[stage==="batch" ? "batches" : "repairs"]++;
+      if (stage==="batch") stats.data.batches++;
+      if (stage==="repair") stats.data.repairs++;
       await active();
       let attempted=false;
       const stop=()=>{attempted=true;return null;};
@@ -259,7 +261,11 @@ export async function submit(cwd, metadata, openPage = false, review = null, dis
         await active();
         const answer=await send(helper,blocks);
         await active();
-        if (attempted) throw Object.assign(new Error("只读操作中断"),{code:"AGY_FORMAT"});
+        if (attempted) {
+          const code=stage==="assignment" ? (prior==="self" ? "AGY_HANDOFF" : "AGY_ASSIGNMENT") :
+            stage==="batch" ? "AGY_BATCH_FAILED" : "AGY_FORMAT";
+          throw Object.assign(new Error("只读操作中断"),{code});
+        }
         stats.data.stage=prior;
         return answer;
       } finally {
@@ -373,11 +379,12 @@ export async function submit(cwd, metadata, openPage = false, review = null, dis
         },
           instructions + "\n上下文缺项\n" + JSON.stringify(snapshot.gaps),
           {mode:role, userTask:task,strict,allowProse:!strict && !events.length && !snapshot.gaps.length,
+            confirmAssignment:question=>isolate("assignment",[{type:"text",text:question}]),
             hasEvidence:()=>effect()!=="none"});
       } catch(error) {
         closed=true;
         if (error.code!=="AGY_MEDIA_LIMIT" || retrying || stats.data.recoveries || review || denied ||
-            touched || leaseLost || signal?.aborted || stats.data.stage==="repair" || effect()!=="none") throw error;
+            touched || leaseLost || signal?.aborted || ["repair","assignment"].includes(stats.data.stage) || effect()!=="none") throw error;
         await agy?.close();
         agy=null;
         await active();
@@ -398,7 +405,7 @@ export async function submit(cwd, metadata, openPage = false, review = null, dis
     let decision = await decide(review ? "review" : fullExecution ? "full" : "intake");
     if (decision.kind === "self") {
       await agy.close();
-      if (!await stillAuthorized()) throw new Error("当前用户任务或权限已变更，本轮已停止。");
+      await active();
       decision = await decide("self");
     }
     signal?.throwIfAborted();
@@ -407,6 +414,7 @@ export async function submit(cwd, metadata, openPage = false, review = null, dis
     if (decision.kind === "work") {
       if (recoveryReview) throw new Error("回执中断后的结果核对已结束，agy 未给出最终结论。");
       if (review?.outcome === "blocked") throw new Error("本次交办已被阻止，未重试。");
+      await active();
       saveStats("ok");
       return assignWork(db, key, decision, events, owner.lease, hash);
     }
@@ -427,7 +435,7 @@ export async function submit(cwd, metadata, openPage = false, review = null, dis
     if (!owner || !key) throw error;
     if (inputBinding(db,key)?.user_hash !== hash) return notice("本轮用户要求已更新，请调用 agy_submit 接待最新输入。");
     let failure = error;
-    if (error.code === "AGY_PROMPT_DISCONNECTED" && stats.data.stage!=="repair" && !leaseLost && events && !recoveryReview && !denied && !signal?.aborted && review?.outcome !== "blocked") {
+    if (error.code === "AGY_PROMPT_DISCONNECTED" && !["repair","assignment"].includes(stats.data.stage) && !leaseLost && events && !recoveryReview && !denied && !signal?.aborted && review?.outcome !== "blocked") {
       const row = db.prepare("SELECT events FROM native_attempts WHERE root=? AND thread=? AND turn=? AND user_hash=? AND work=?")
         .get(...key,hash,review?.workId || "");
       const recent = JSON.parse(row?.events || "[]").slice(-6).map(e =>

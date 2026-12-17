@@ -5,13 +5,17 @@ import {readFile} from "node:fs/promises";
 import pkg from "../package.json" with {type:"json"};
 import {compareVersions, version} from "../plugins/agy/lib/version.mjs";
 
-test("the package, plugin cache and UI resources use the same stable version", async () => {
+test("the package, plugin cache, UI resources and Windows card use the same stable version", async () => {
   assert.match(version, /^\d+\.\d+\.\d+$/);
   assert.equal(pkg.version, version);
   for (const file of ["frontdesk.html","ui.html",".mcp.json"]) {
     const source = await readFile(new URL("../plugins/agy/" + file, import.meta.url), "utf8");
     const marker = file === ".mcp.json" ? "'agy', '" + version + "'" : 'version: "' + version + '"';
     assert.ok(source.includes(marker), file + " version mismatch");
+  }
+  for (const file of ["TrayHost.cs", "WindowSettings.cs"]) {
+    const source = await readFile(new URL("../plugins/agy/overlay/" + file, import.meta.url), "utf8");
+    assert.ok(source.includes('"CODEX_AGY_RELEASE")??"' + version + '"'), file + " version mismatch");
   }
 });
 

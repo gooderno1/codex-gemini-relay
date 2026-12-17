@@ -10,6 +10,12 @@ npm test
 
 The suite exercises reception and exit, project and chat isolation, execution mode selection, restrictions on scoped files, quota formatting, and reconciliation after a lost acknowledgement.
 
+## One-turn assignments
+
+Run `node --test test/assignment*.test.mjs` for synthetic protocol, caching and error checks. On Windows, run `node scripts/verify-assignment.mjs` with the three previously reviewed Hooks to test the checkout, then use `--installed` after installing. This creates a disposable workspace-write chat. Check the running version, one approved edit and readback by agy, no actions on a quoted and negated example, and a separate default Codex tool call followed by agy review. Each turn must show one final reply matching the stored receipt. Inspect the sanitized report under `local_dev_work/assignment-*/report.json`.
+
+A fresh reference ties a routing decision to its request. It grants no permission. The model interprets user language. Test natural phrasing and negation against the real model separately from simulated protocol frames. Legacy quotes and exceptional handoffs from agy execution use a separate, tool-free semantic check. Exercise a stale reference, a false assignment, a forbidden handoff and malformed output separately. Only the last case should appear as a format error.
+
 ## Media limit and recovery
 
 Use synthetic inputs and keep evidence in the ignored `local_dev_work` directory. The chat tests require all three installed Hooks ready. They never grant trust. Check the running worker and hook versions separately, since a checkout can use a different hook version from the one installed.
@@ -33,7 +39,7 @@ For an optional provider-limit probe, add `--live` to the media recovery command
 
 ## Hook package and upgrade checks
 
-On Windows, run `node scripts/verify-native-upgrade.mjs` with local Git tags `v0.8.2` through `v0.8.5` available. The script uses their original installers in an isolated profile. It keeps the old native connections open, installs the current checkout, repairs a missing compatibility entry, then installs a synthetic patch. After the workers exit, all five connections in the first check and six in the second must load a consistent pair of pages and report the new `workerVersion` in `agy_status`. The initial handshake and tool catalog remain fixed for each connection. No sign-in, model call or hook approval is required.
+On Windows, run `node scripts/verify-native-upgrade.mjs` with local Git tags `v0.8.2` through `v0.8.5` and `v0.9.0` available. The script uses their original installers in an isolated profile. It keeps the old native connections open, installs the current checkout, repairs a missing compatibility entry, then installs a synthetic patch. After the workers exit, all six connections in the first check and seven in the second must load a consistent pair of pages and report the new `workerVersion` in `agy_status`. The initial handshake and tool catalog remain fixed for each connection. No sign-in, model call or hook approval is required.
 
 The installer verifies the release digests of workers from 0.8.3 through 0.8.5, including previously migrated entries with a verified backup. It saves the original `server.mjs` as `Original-<digest>.bak` in the runtime directory before adding a compatibility check to the old entry. Older installers may require the matching original file to be restored before a downgrade.
 
@@ -43,7 +49,7 @@ Run `node scripts/verify-hook-upgrade.mjs` with an installed Codex CLI. The fixt
 
 For a live installation check, use `node scripts/install.mjs --check-hooks --json` in the target project. Confirm actual review status separately. Fresh profiles should require review. Only the user can approve the three hooks. After a user-approved install, repeat the check after a main-only upgrade and verify all three remain ready.
 
-The `agy-hooks` package includes its own reviewed dependency snapshot. Its entry point reads the main plugin's enabled state and skill path, without importing or executing code from that plugin. Keep normal app releases out of `plugins/agy-hooks/`. If a shared hook dependency changes, review the change, run `node scripts/package-hooks.mjs --sync` and increment the companion's own manifest version. Run `node scripts/package-hooks.mjs` to compare the bundled copies. The installer never regenerates the snapshot. The main plugin, package, MCP service and UI continue to use the application version.
+The `agy-hooks` package includes its own reviewed dependency snapshot. Its entry point reads the main plugin's enabled state and skill path, without importing or executing code from that plugin. Keep normal app releases out of `plugins/agy-hooks/`. If a shared hook dependency changes, review the change, run `node scripts/package-hooks.mjs --sync` and increment the companion's own manifest version. Run `node scripts/package-hooks.mjs` to compare the bundled copies. The 0.8.2 workflow snapshot still contains an unused decision parser. The check pins that historical file by SHA-256 and compares the remaining shared code. The main service loads its decision logic separately. The installer never regenerates the snapshot. The main plugin, package, MCP service and UI continue to use the application version.
 
 ## macOS
 

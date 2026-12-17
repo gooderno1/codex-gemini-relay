@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { checkAgyResponse, mediaFailure, recoveryReason, detachSession, failureText } from "../plugins/agy/lib/turn-errors.mjs";
 import { registry, claim, bindFrontdeskSession, saveReply } from "../plugins/agy/lib/registry.mjs";
-import { admit, bindUser, askDecision } from "../plugins/agy/lib/workflow.mjs";
+import { admit, bindUser } from "../plugins/agy/lib/workflow.mjs";
+import { askDecision } from "../plugins/agy/lib/decision.mjs";
 
 const warning = "\n⚠ agent executor error: generating and executing: resolving message[17] media: mediaresolve: request inline media budget exceeded: request media exceeds limit 25165824\n";
 const malformed = "agy 未返回可识别的答复或交办，本轮未执行新工作。";
