@@ -64,13 +64,14 @@ export function executable(name) {
 }
 
 export class Rpc {
-  constructor(binary, args, cwd, { onEvent = () => {}, onRequest } = {}) {
+  constructor(binary, args, cwd, { onEvent = () => {}, onRequest, env } = {}) {
     this.pending = new Map();
     this.serial = 0;
     this.onEvent = onEvent;
     this.onRequest = onRequest;
     this.child = spawn(binary, args, {
       cwd,
+      env,
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
     });
