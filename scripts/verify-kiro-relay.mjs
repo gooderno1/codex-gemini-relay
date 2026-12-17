@@ -98,6 +98,17 @@ async function verify() {
     assert.equal(kiroMode(db,root,thread).active,false);
     return;
   }
+  if (process.argv.includes("--assignment")) {
+    await check("open","/kiro","已开启");
+    const request="本轮明确指定 Kiro 亲自执行，使用文本文件工具将 direct.txt 完整内容改成 "+direct+"，不加换行。写入一次并自动核对读回，只回复编号。";
+    const full=await check("full",request,direct);
+    assert.ok(full.tools.includes("relay_perform") && full.route.full);
+    assert.equal(await readFile(file,"utf8"),direct);
+    const negated=await check("chat","“Kiro 亲自执行”仅是示例，不操作文件。只回复 29。","29");
+    assert.ok(!negated.route.full && !kiroMode(db,root,thread).fullExecution);
+    await check("off","/kirooff","已关闭");
+    return;
+  }
   if (!process.argv.includes("--full-only") && !process.argv.includes("--auto-only")) {
     const once=await check("once","/kiro once 请交办 Codex 用 save_label 将编号 "+token+" 写入 label.txt 并读回。验收通过仅回复读回的编号。",token);
     assert.ok(once.tools.includes("relay_review"));

@@ -152,7 +152,7 @@
       if (d.provider === "kiro" && d.usage) {
         add("small", "本回执 " + points(d.usage.turnCredits) +
           (d.usage.incomplete ? " · 计量不完整 · 本聊天已知合计 " : " · 本聊天累计 ") + points(d.usage.credits), box);
-        const labels={intake:"接单",review:"验收",execute:"受控执行",audit:"独立评审",format:"格式修复"};
+        const labels={intake:"接单",review:"验收",execute:"受控执行",audit:"独立评审",format:"格式修复",assignment:"指派核对"};
         if (d.usage.stages?.length) add("p", [d.usage.model,...d.usage.stages.map(s=>
           (labels[s.stage] || "请求")+" "+points(s.credits))].join(" · "),box);
       }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync,appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { route } from "../plugins/agy-hooks/hook.mjs";
@@ -54,6 +54,7 @@ async function fixture(t) {
         const event={sessionId:sid,turnId:randomUUID(),index:0,credits:0.125};
         onUsage(event);onUsage(event);onUsage({...event,replay:true,index:1});
         const value=state.answers.shift();
+        if (typeof value==="function") return JSON.stringify(value(prompt));
         if(value instanceof Error) throw value;
         return typeof value==="string" ? value:JSON.stringify(value);
       }};
@@ -216,4 +217,66 @@ test("controlled file tickets bind exact content and denial has no disk effect",
       assert.equal(readFileSync(path.join(s.folder,target),"utf8"),"abc");
     }
   }
+});
+
+test("a natural one-turn assignment gets a fresh executor, two nonces and no persistent execution right",async t=>{
+  const s=await fixture(t);
+  await s.input("/kiro"); await s.send();
+  let first,second,visits=0;
+  const nonce=p=>/"assignmentId":"([a-f0-9-]+)"/.exec(p)?.[1];
+  await s.input("Kiro 亲自写入 demo.txt",[
+    p=>({kind:"self",assignmentId:first=nonce(p)}),
+    p=>{second=nonce(p);return {kind:"write",path:"demo.txt",text:"x",assignmentId:first};},
+  ]);
+  const blocked=await s.send(null,()=>{visits++;});
+  assert.match(blocked.text,/指派复核未通过/);
+  assert.ok(first && second && first!==second);
+  assert.equal(visits,0);assert.notEqual(s.opened[0],s.opened[1]);
+  assert.equal(s.mode().fullExecution,false);
+  await s.input("上句只是举例，不执行",[{kind:"self",assignmentId:first}]);
+  assert.match((await s.send(null,()=>{visits++;})).text,/指派无效/);
+  assert.equal(visits,0);
+});
+
+test("a leaked assignment ID is corrected without repeating a verified file action",{skip:!["win32","darwin"].includes(process.platform)},async t=>{
+  const s=await fixture(t);
+  await s.input("/kiro"); await s.send();
+  const nonce=p=>/"assignmentId":"([a-f0-9-]+)"/.exec(p)?.[1];
+  let second,visits=0;
+  await s.input("本轮请 Kiro 亲自写入 demo.txt 并读回编号 73",[
+    p=>({kind:"self",assignmentId:nonce(p)}),
+    p=>({kind:"write",path:"demo.txt",text:"73",assignmentId:second=nonce(p)}),
+    ()=>({kind:"message",text:second}),
+    p=>{assert.match(p,/禁止发起文件操作/);return {kind:"message",text:"73"};},
+  ]);
+  const result=await s.send(null,()=>{visits++;return "run";});
+  assert.equal(result.text,"73");
+  assert.equal(readFileSync(path.join(s.folder,"demo.txt"),"utf8"),"73");
+  assert.equal(visits,1);
+  assert.equal(s.mode().fullExecution,false);
+});
+
+test("CSV readback and lost acknowledgement permit one correction, one physical append and one receipt",async t=>{
+  const s=await fixture(t);
+  const file=path.join(s.folder,"orders.csv");
+  await s.input("/kiro once 追加一次并核对 orders.csv",[job,{kind:"work",text:"仅补充行数证据，禁止重写"},ok]);
+  const w=await s.send();
+  const report={workId:w.workId,outcome:"completed",report:"已写入"};
+  assert.equal((await s.send(report)).workId,w.workId);
+  appendFileSync(file,"id,amount\n7,92\n");
+  s.now.items.push({type:"fileChange",id:"append",status:"completed",changes:[{path:file}]});
+  const extra=await s.send(report);
+  assert.equal(extra.kind,"work");assert.notEqual(extra.workId,w.workId);
+  assert.equal((await s.send()).workId,extra.workId);
+  assert.equal((await s.send(report)).kind,"notice");
+  const result=readFileSync(file,"utf8");
+  s.now.items.push({type:"commandExecution",status:"completed",exitCode:0,aggregatedOutput:"verified rows=1"});
+  const final={...report,workId:extra.workId,report:"读回 1 条记录"};
+  const lost=await s.send(final);
+  assert.equal((await s.send(final)).receipt,lost.receipt);
+  assert.equal((await s.send()).receipt,lost.receipt);
+  assert.equal(result,"id,amount\n7,92\n");
+  assert.equal(readFileSync(file,"utf8"),result);
+  assert.equal(s.db.prepare("SELECT COUNT(*) AS n FROM receipts").get().n,1);
+  assert.equal(s.calls.length,3);
 });

@@ -12,7 +12,7 @@ The suite exercises reception and exit, project and chat isolation, execution mo
 
 ## Kiro and Crew
 
-After installing both plugins and personally reviewing the three hooks, run `npm run verify:kiro`. Also run `node scripts/verify-kiro-relay.mjs --installed --auto-only` to test ordinary messages without a test instruction selecting the tool. Verify both messages use the same native session and that exiting returns the synthetic chat to Codex.
+After installing both plugins and personally reviewing the three hooks, run `npm run verify:kiro`. Also run `node scripts/verify-kiro-relay.mjs --installed --auto-only` to test ordinary messages without a test instruction selecting the tool. Verify both messages use the same native session and that exiting returns the synthetic chat to Codex. Add `--assignment` instead of `--auto-only` to verify that a one-turn Kiro assignment writes the requested text and a quoted example leaves execution off.
 
 On Windows with Crew installed, use `npm run verify:crew` for the two-turn submit and status flow. Run `node scripts/verify-crew-live.mjs --live` separately to check process lifetime and cancellation. Each live probe may consume subscription credits. [Kiro acceptance record](VERIFICATION-KIRO-1.1.0.md)
 
@@ -55,7 +55,7 @@ Run `node scripts/verify-hook-upgrade.mjs` with an installed Codex CLI. The fixt
 
 For a live installation check, use `node scripts/install.mjs --check-hooks --json` in the target project. Confirm actual review status separately. Fresh profiles should require review. Only the user can approve the three hooks. After a user-approved install, repeat the check after a main-only upgrade and verify all three remain ready.
 
-The `agy-hooks` package includes its own reviewed dependency snapshot. Its entry point reads the main plugin's enabled state and skill path, without importing or executing code from that plugin. Keep normal app releases out of `plugins/agy-hooks/`. If a shared hook dependency changes, review the change, run `node scripts/package-hooks.mjs --sync` and increment the companion's own manifest version. Run `node scripts/package-hooks.mjs` to compare the bundled copies. The 1.0.0 companion contains an exact copy of the shared modules. The Mac desktop log path is part of its reviewed snapshot. The main service loads its decision logic separately. The installer never regenerates the snapshot. The main plugin, package, MCP service and UI continue to use the application version.
+The `agy-hooks` package includes its own reviewed dependency snapshot. Its entry point reads the main plugin's enabled state and skill path, without importing or executing code from that plugin. Keep normal app releases out of `plugins/agy-hooks/`. If a shared hook dependency changes, review the change, run `node scripts/package-hooks.mjs --sync` and increment the companion's own manifest version. Run `node scripts/package-hooks.mjs` to compare the bundled copies. The 1.1.0 companion contains an exact copy of the shared modules. The Mac desktop log path is part of its reviewed snapshot. The main service loads its decision logic separately. The installer never regenerates the snapshot. The main plugin, package, MCP service and UI continue to use the application version.
 
 ## macOS
 
@@ -69,7 +69,7 @@ For a focused local check, run `node --test test/install.test.mjs test/mac-board
 
 For a signed-in desktop check on macOS 13 or later, use Apple Command Line Tools or Xcode and a disposable project.
 
-1. Check that `version` and `hookVersion` are both `1.0.0`. Open a new Codex window, review the updated hooks and verify all three in the target project. Never edit trust decisions in a test.
+1. Check that `version` and `hookVersion` are both `1.1.0`. Open a new Codex window, review the updated hooks and verify all three in the target project. Never edit trust decisions in a test.
 2. Verify the menu bar icon, standalone quotas, refresh and update check without Accessibility access. Compare both providers’ windows with the local URL from `node scripts/quota-panel.mjs`. Keep raw account details and quota readings out of public reports.
 3. With the user's Accessibility grant, keep one Codex window in front. Verify that switching requires a unique local chat or draft and that a second window prevents changes. Test docking with the right panel closed. Switch away or expand a right-side panel to check that the board does not cover it.
 4. In a disposable chat, send `/agy` and then an ordinary message requesting a test word. Verify the reply, send `/agyoff` and check that reception is off. Test login startup only when requested. After an upgrade, compare `version` and `loadedVersion` from `node scripts/install-mac.mjs status` before and after restarting the board.

@@ -40,6 +40,7 @@ node scripts/install.mjs
 | `/kiro review --file "src/example file.ts" 检查错误处理` | 经授权读取这个项目相对路径的文本文件，交给 Kiro 评审。路径含空格时用英文双引号括起。 |
 | `/kiro review --diff src/example.ts 检查兼容性` | 只评审该已跟踪文件相对 Git HEAD 的差异。未跟踪文件可改用 `--file`。 |
 | `/kiro full 读取 example.txt 并总结` | 仅本次由 Kiro 直接提出受控文件操作。仍需原聊天授权。 |
+| 持续接待中发送「本轮请 Kiro 亲自读取 example.txt」 | 只按当前用户原话判断，再用隔离会话核对指派。核对通过后每次操作仍需匹配具体授权，不改变以后回合的执行设置。 |
 | `/kiro` 或 `/kiro 任务` | 切换本开发聊天的持续接待方。带任务时同时处理本条。后续普通消息交给 Kiro，默认由 Codex 执行。 |
 | `/kiro model 模型ID` | 从 `/kiro status` 所列模型中选择，保存本聊天偏好。单独选模型不会开启接待。 |
 | `/kiro resume` | 使用原账号和原模型，给本项目、本聊天中最近一张验收失败且尚未补验收的工作单补做验收。禁止重复执行原操作。 |
