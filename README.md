@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `1.0.1`。
+**和 Gemini 把需求聊明白，让 Codex 动手，最后回到同一个聊天验收。** 这是一个运行在 macOS 和 Windows 上的非官方 Codex 桌面插件，当前版本为 `1.0.2`。
 
 Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
@@ -18,15 +18,15 @@ Plan with Gemini in Antigravity CLI. Build with Codex. Review in the same chat.
 
 ## 安装
 
-**主插件为 1.0.1，「agy 接待 Hooks」保持 1.0.0。** 从 1.0.0 更新主插件会保留已有的 Hooks 审阅结果。首次安装或从更早的 Hooks 升级时，在 Codex 选择 **文件 → 新建窗口**，打开 **设置 → Hooks**，逐项审阅并启用待确认项。在目标聊天核对三项 Hooks 均已就绪后发送 `/agy`，再发一句普通消息确认由 agy 回复。
+**主插件为 1.0.2，「agy 接待 Hooks」保持 1.0.0。** 从 1.0.0 或 1.0.1 更新主插件会保留已有的 Hooks 审阅结果。首次安装或从更早的 Hooks 升级时，在 Codex 选择 **文件 → 新建窗口**，打开 **设置 → Hooks**，逐项审阅并启用待确认项。在目标聊天核对三项 Hooks 均已就绪后发送 `/agy`，再发一句普通消息确认由 agy 回复。
 
 ### 🤖 让 AI 自主安装
 
 把下面这句话复制给 Codex 或其他编程助手：
 
-> 帮我在当前账户安装 Codex Gemini Relay 1.0.1。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
+> 帮我在当前账户安装 Codex Gemini Relay 1.0.2。有本地仓库就用这份，否则从 https://github.com/gooderno1/codex-gemini-relay 克隆。按 docs/AI_INSTALL.zh-CN.md 先体检、预演，再安装并跑测试，最后分别报告组件安装结果、三项 Hook 的实际状态和我需要完成的桌面操作。
 
-助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[1.0.1 版本说明](docs/RELEASE-1.0.1.md)
+助手可按[中文安装指南](docs/AI_INSTALL.zh-CN.md)读取 JSON 结果，遇到市场路径或自定义文件冲突时会指出原因。[1.0.2 版本说明](docs/RELEASE-1.0.2.md)
 
 ### 在 macOS 终端或 Windows PowerShell 安装
 
@@ -66,6 +66,8 @@ codex plugin marketplace remove codex-agy-local
 ```
 
 ## 更新已安装的插件
+
+**1.0.2 修复 Mac 看板在拖动 Codex 窗口时未及时跟随的问题。** 看板会重试注册窗口通知，并在暂停吸附时说明原因。此版本还提供实机验收工具。更新后点「重新启动看板」加载补丁。已就绪的 1.0.0 Hooks 无需重新审阅。[本版说明](docs/RELEASE-1.0.2.md)
 
 **1.0.1 只更新主插件。** 在看板点「更新」检查正式版，确认版本后点「安装」。在 Codex 选择「文件 → 新建窗口」加载新版，再核对目标聊天的 Hooks 状态。已就绪的 1.0.0 Hooks 无需重新审阅。[本版说明](docs/RELEASE-1.0.1.md)
 

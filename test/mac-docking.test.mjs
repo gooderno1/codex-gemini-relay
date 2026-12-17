@@ -46,12 +46,18 @@ precondition(secondary.contains(frame(sample(moved))))
 for unsupported in [["canDock":false],["macWindowCount":2],["width":CGFloat(1059)],
                     ["height":CGFloat(470)],["x":CGFloat(1800)]] as [JSON] {
     let blocked = target.merging(unsupported) { _, new in new }
-    precondition(sample(blocked) == .hidden)
+    precondition(sample(blocked).isHidden && !state.hint.isEmpty)
     precondition(!sample(blocked,reveal:true).hint.isEmpty)
     precondition(sample(target).isAttached)
 }
-precondition(sample(nil) == .hidden)
-precondition(sample(nil) == .hidden)
+precondition(sample(nil).isHidden)
+precondition(sample(nil).isHidden)
+var smallChat = target
+smallChat["canDock"] = false
+smallChat["dockBlocker"] = "content"
+precondition(sample(smallChat).hint.contains("左侧栏"))
+smallChat["dockBlocker"] = "sidebar"
+precondition(sample(smallChat).hint.contains("右侧栏"))
 precondition(sample(target).isAttached)
 precondition(!sample(nil,reveal:true,trusted:false).hint.isEmpty)
 precondition(sample(target).isAttached)

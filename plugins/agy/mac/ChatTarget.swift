@@ -47,7 +47,7 @@ struct ChatTarget {
         var project = ""
         var tabsClosed = false
         var mainContent = false
-        var mainReachesRightEdge = false
+        var mainFrame: CGRect?
         var obscured = false
         var remaining = 110
     }
@@ -94,10 +94,7 @@ struct ChatTarget {
             return
         }
         if subrole == "AXLandmarkMain" {
-            if let region = frame(element) {
-                header.mainReachesRightEdge = !header.mainContent && abs(region.maxX - window.maxX) <= 8
-                    && region.width >= 760 && region.height >= window.height * 0.7
-            } else { header.mainReachesRightEdge = false }
+            header.mainFrame = header.mainContent ? nil : frame(element)
             header.mainContent = true
             return
         }
@@ -140,6 +137,26 @@ struct ChatTarget {
         }
     }
 
+    // Only refresh geometry for a previously identified window. No cached
+    // frame is ever used to grant a chat action or select another window.
+    static func movingFrame(matching header: [String: Any]) -> CGRect? {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.bundleIdentifier == bundleID, isTrusted,
+              let pid = header["pid"] as? Int, pid == Int(app.processIdentifier),
+              let launch = app.launchDate,
+              header["started"] as? Int64 == Int64(launch.timeIntervalSince1970 * 1000) else { return nil }
+        let ax = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(ax,0.06)
+        guard let focused = attribute(ax,kAXFocusedWindowAttribute),
+              CFGetTypeID(focused) == AXUIElementGetTypeID(),
+              String(CFHash(focused)) == header["hwnd"] as? String else { return nil }
+        let window = focused as! AXUIElement
+        guard (attribute(window,kAXMinimizedAttribute) as? Bool) == false,
+              text(window,kAXTitleAttribute) == header["windowTitle"] as? String,
+              let bounds = frame(window) else { return nil }
+        return appKitFrame(bounds,primaryHeight:CGDisplayBounds(CGMainDisplayID()).height)
+    }
+
     static func current() -> [String: Any]? {
         guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == bundleID,
               let launched = app.launchDate, isTrusted else { return nil }
@@ -158,23 +175,31 @@ struct ChatTarget {
         var header = Header()
         inspect(window, title: title, window: bounds, depth: 0, inBanner: false,
                 inToolbar: false, header: &header)
-        let canDock = count == 1 && header.tabsClosed && header.mainReachesRightEdge &&
-            header.remaining > 0 && unobstructedFocus(ax, in: window)
+        let focusedInChat = unobstructedFocus(ax,in:window)
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               let current = attribute(ax, kAXFocusedWindowAttribute), CFEqual(current, window),
-              text(window, kAXTitleAttribute) == title, !header.obscured else { return nil }
+              text(window, kAXTitleAttribute) == title, !header.obscured,
+              let latest = frame(window) else { return nil }
         let chat = header.chatToolbar && header.titleMatches
         let draft = !chat && header.mainContent &&
             ["", "Codex", "ChatGPT", "新建聊天", "新聊天", "New chat", "New Chat"].contains(title)
         guard chat || draft else { return nil }
         let started = Int64(launched.timeIntervalSince1970 * 1000)
         let key = String(CFHash(window))
-        let rect = appKitFrame(bounds, primaryHeight: CGDisplayBounds(CGMainDisplayID()).height)
+        let rect = appKitFrame(latest, primaryHeight: CGDisplayBounds(CGMainDisplayID()).height)
+        let blocker: String
+        if header.remaining <= 0 || header.mainFrame == nil { blocker = "layout" }
+        else if !header.tabsClosed { blocker = "sidebar" }
+        else if let main = header.mainFrame, main.width < 760 || main.height < latest.height * 0.7 { blocker = "content" }
+        else if let main = header.mainFrame, abs(main.maxX-latest.maxX) > 8 { blocker = "edge" }
+        else if !focusedInChat { blocker = "focus" }
+        else { blocker = "" }
         return [
             "macOS": true, "pid": Int(pid), "started": started, "hwnd": key,
             "epoch": key, "macWindowCount": count, "title": chat ? title : "",
             "titleButton": chat, "project": header.project, "newChat": draft,
-            "canDock": canDock, "x": rect.minX, "y": rect.minY,
+            "canDock": count == 1 && blocker.isEmpty, "dockBlocker":blocker, "windowTitle":title,
+            "x": rect.minX, "y": rect.minY,
             "width": rect.width, "height": rect.height
         ]
     }

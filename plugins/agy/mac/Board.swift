@@ -65,6 +65,7 @@ final class Board: ObservableObject {
         if target == .settings { draft = prefs; startup = login; reset = false; checkLogin() }
     }
     func setDisplay(_ dock:Bool) {
+        guard !saving && !installing else { return }
         prefs.dock = dock; persist()
         onLayout(true)
     }
@@ -115,7 +116,7 @@ final class Board: ObservableObject {
     // resize should not make a click stale. Recheck again in the write handshake.
     static func identity(_ header:JSON?) -> Data? {
         guard let header else { return nil }
-        let fields = header.filter { !["x","y","width","height","canDock","epoch"].contains($0.key) }
+        let fields = header.filter { !["x","y","width","height","canDock","dockBlocker","epoch"].contains($0.key) }
         return try? JSONSerialization.data(withJSONObject:fields,options:.sortedKeys)
     }
     func invalidate() {
@@ -145,7 +146,8 @@ final class Board: ObservableObject {
         inspecting = true; lastInspect = Date()
         let stamp = epoch
         h["epoch"] = stamp
-        var request: JSON = ["header":h,"kind":"mode","control":control]
+        let payload = h.filter { $0.key != "windowTitle" && $0.key != "dockBlocker" }
+        var request: JSON = ["header":payload,"kind":"mode","control":control]
         if let prior { request["prior"] = prior }
         if let cache { request["cache"] = cache }
         if writing {

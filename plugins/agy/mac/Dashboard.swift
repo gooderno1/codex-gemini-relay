@@ -71,8 +71,9 @@ struct Dashboard: View {
     @ViewBuilder private func header(_ width:CGFloat) -> some View {
         HStack(spacing:width < 325 ? 3 : 7) {
             if width >= 328 { Mark() }
-            Text("订阅额度").font(.system(size:width < 320 ? 14:16,weight:.semibold)).overlay(DragArea())
-            Spacer(minLength:0).frame(height:26).overlay(DragArea())
+            Text("订阅额度").font(.system(size:width < 320 ? 14:16,weight:.semibold))
+                .overlay { if !model.placement.isAttached { DragArea() } }
+            Spacer(minLength:0).frame(height:26).overlay { if !model.placement.isAttached { DragArea() } }
             display
             icon("questionmark.circle","使用帮助") { model.open(.help) }
             Button("更新") { model.open(.update) }.buttonStyle(.plain).foregroundColor(blue)

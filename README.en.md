@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `1.0.1`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `1.0.2`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -16,15 +16,15 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 ## Install
 
-**The main plugin is at 1.0.1 and the hook companion stays at 1.0.0.** Updating the main plugin from 1.0.0 preserves existing hook approvals. On a first install or when upgrading an older companion, open **File → New Window**, then **Settings → Hooks**. Review and enable any pending entries. In the target chat, ask the assistant to check all three hooks, send `/agy`, then send a plain message to verify reception.
+**The main plugin is at 1.0.2 and the hook companion stays at 1.0.0.** Updating the main plugin from 1.0.0 or 1.0.1 preserves existing hook approvals. On a first install or when upgrading an older companion, open **File → New Window**, then **Settings → Hooks**. Review and enable any pending entries. In the target chat, ask the assistant to check all three hooks, send `/agy`, then send a plain message to verify reception.
 
 ### 🤖 Install with AI
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 1.0.1 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 1.0.2 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [1.0.1 release notes](docs/RELEASE-1.0.1.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [1.0.2 release notes](docs/RELEASE-1.0.2.md).
 
 ### From macOS Terminal or Windows PowerShell
 
@@ -64,6 +64,8 @@ codex plugin marketplace remove codex-agy-local
 ```
 
 ## Update an existing installation
+
+**1.0.2 fixes the Mac board falling behind when you drag the Codex window.** The board retries registration for window notifications and explains why docking is paused. This release also adds a tool for testing on a physical Mac. After updating, click **重新启动看板** to load the patch. Approved 1.0.0 hooks need no further review. [Release notes](docs/RELEASE-1.0.2.md)
 
 **1.0.1 updates only the main plugin.** Click **更新** on the board to check for a stable release and **安装** to install the displayed version. Open **File → New Window** in Codex and verify hook status in the target chat. Approved 1.0.0 hooks need no further review. [Release notes](docs/RELEASE-1.0.1.md)
 
