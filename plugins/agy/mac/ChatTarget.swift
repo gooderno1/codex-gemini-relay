@@ -41,27 +41,35 @@ struct ChatTarget {
         (attribute(element, key) as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private struct Header {
-        var titleMatches = false
-        var chatToolbar = false
-        var project = ""
-        var tabsClosed = false
-        var mainContent = false
-        var mainFrame: CGRect?
-        var main: AXUIElement?
-        var obscured = false
-        var remaining = 110
+    private struct NativeElement: HeaderElement {
+        let node: AXUIElement
+        func string(_ key: String) -> String { ChatTarget.text(node, key) }
+        var bounds: CGRect? { ChatTarget.frame(node) }
+        var descendants: [NativeElement] { ChatTarget.children(node).map { NativeElement(node: $0) } }
+        var pressed: Bool { (ChatTarget.attribute(node, kAXValueAttribute) as? NSNumber)?.boolValue == true }
+        var conversationTitle: Bool {
+            let classes = ChatTarget.attribute(node, "AXDOMClassList") as? [String] ?? []
+            return classes.contains("text-conversation-title") &&
+                (classes.contains("conversation-header-control") || classes.contains("px-conversation-title-inline"))
+        }
+    }
+
+    // A trusted reader may initially see just the native Electron shell.
+    // Request its web accessibility tree and let the next foreground poll
+    // read it. Never prompt for trust, disable AX or reuse a previous header.
+    private static var lastRequest: (pid: pid_t, started: Date, time: TimeInterval)?
+    private static func requestWebTree(_ ax: AXUIElement, pid: pid_t, started: Date) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let last = lastRequest, last.pid == pid, last.started == started, now - last.time < 10 { return }
+        guard isTrusted, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+        lastRequest = (pid, started, now)
+        AXUIElementSetAttributeValue(ax, "AXManualAccessibility" as CFString, true as CFTypeRef)
     }
 
     // AX uses the top left of the primary display as the global origin.
     // Secondary screens retain their signed offsets, including above and left.
     static func appKitFrame(_ bounds: CGRect, primaryHeight: CGFloat) -> CGRect {
         CGRect(x: bounds.minX, y: primaryHeight - bounds.maxY, width: bounds.width, height: bounds.height)
-    }
-
-    private static func isDialog(_ role: String, _ subrole: String) -> Bool {
-        role == "AXSheet" || role == "AXDialog" ||
-            ["AXDialog", "AXSystemDialog", "AXApplicationAlert", "AXApplicationAlertDialog"].contains(subrole)
     }
 
     // Check roles on the focus path, never text or the contents of the chat.
@@ -75,68 +83,11 @@ struct ChatTarget {
             if CFEqual(element, window) { return inChat }
             let role = text(element, kAXRoleAttribute)
             let subrole = text(element, kAXSubroleAttribute)
-            if isDialog(role, subrole) || role == "AXImage" || role == "AXWindow" { return false }
+            if ChatHeader<NativeElement>.isDialog(role, subrole) || role == "AXImage" || role == "AXWindow" { return false }
             if subrole == "AXLandmarkMain" || subrole == "AXLandmarkBanner" { inChat = true }
             node = attribute(element, kAXParentAttribute)
         }
         return false
-    }
-
-    // Walk the browser chrome and banner only. The chat transcript, sidebar
-    // contents and text editor are deliberately excluded from the traversal.
-    private static func inspect(_ element: AXUIElement, title: String, window: CGRect,
-                                depth: Int, inBanner: Bool, inToolbar: Bool, header: inout Header) {
-        guard depth < 25, header.remaining > 0 else { return }
-        header.remaining -= 1
-        let role = text(element, kAXRoleAttribute)
-        let subrole = text(element, kAXSubroleAttribute)
-        if isDialog(role, subrole) {
-            header.obscured = true
-            return
-        }
-        if subrole == "AXLandmarkMain" {
-            header.mainFrame = header.mainContent ? nil : frame(element)
-            header.main = header.mainContent ? nil : element
-            header.mainContent = true
-            return
-        }
-        if !inBanner && role == "AXImage", let image = frame(element),
-           image.width >= window.width * 0.4 || image.height >= window.height * 0.4 {
-            header.obscured = true
-            return
-        }
-        if subrole == "AXLandmarkComplementary" || role == "AXTextArea" || role == "AXTextField" { return }
-        let banner = inBanner || subrole == "AXLandmarkBanner"
-        var toolbar = inToolbar
-        if banner && role == "AXToolbar" {
-            let label = text(element, kAXDescriptionAttribute)
-            toolbar = ["聊天工具栏", "Chat toolbar", "Conversation toolbar"].contains(label)
-            header.chatToolbar = header.chatToolbar || toolbar
-        }
-        if toolbar && role == "AXStaticText" {
-            if !title.isEmpty && text(element, kAXValueAttribute) == title { header.titleMatches = true }
-            return
-        }
-        if banner && ["AXImage", "AXButton", "AXCheckBox", "AXPopUpButton"].contains(role) {
-            let label = text(element, kAXDescriptionAttribute)
-            if toolbar && !title.isEmpty && label == title { header.titleMatches = true }
-            for prefix in ["项目：", "项目:", "Project:"] where label.hasPrefix(prefix) {
-                header.project = String(label.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
-            }
-            if ["显示标签页", "显示右侧栏", "Show tabs", "Show right sidebar"].contains(label) {
-                // Electron may expose an empty AXValue; the action label
-                // names the next action and changes to Hide when expanded.
-                header.tabsClosed = (attribute(element, kAXValueAttribute) as? NSNumber)?.boolValue != true
-            }
-            return
-        }
-        if !banner && depth > 8, let region = frame(element),
-           region.minY > window.minY + 100 || region.width < 20 { return }
-        if role == "AXStaticText" || role == "AXLink" || role == "AXImage" { return }
-        for child in children(element) {
-            inspect(child, title: title, window: window, depth: depth + 1,
-                    inBanner: banner, inToolbar: toolbar, header: &header)
-        }
     }
 
     // Only refresh geometry for a previously identified window. No cached
@@ -159,49 +110,54 @@ struct ChatTarget {
         return appKitFrame(bounds,primaryHeight:CGDisplayBounds(CGMainDisplayID()).height)
     }
 
-    static func current(measureDock:Bool = false) -> [String: Any]? {
+    static func current(measureDock: Bool = false, onFailure: (String) -> Void = { _ in }) -> [String: Any]? {
+        func failed(_ reason: String) -> [String: Any]? { onFailure(reason); return nil }
+        guard isTrusted else { return failed("请在系统设置中为看板开启辅助功能权限。") }
         guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == bundleID,
-              let launched = app.launchDate, isTrusted else { return nil }
+              let launched = app.launchDate else { return failed("请点回 Codex 中的目标聊天。") }
         let pid = app.processIdentifier
         let ax = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(ax, 0.15)
         guard let focused = attribute(ax, kAXFocusedWindowAttribute),
-              CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+              CFGetTypeID(focused) == AXUIElementGetTypeID() else {
+            requestWebTree(ax, pid:pid, started:launched)
+            return failed("未读到 Codex 当前窗口，请点回聊天区域后重试。")
+        }
         let window = focused as! AXUIElement
         guard text(window, kAXSubroleAttribute) == kAXStandardWindowSubrole,
               (attribute(window, kAXMinimizedAttribute) as? Bool) == false,
-              let bounds = frame(window), bounds.width > 200, bounds.height > 120 else { return nil }
+              let bounds = frame(window), bounds.width > 200, bounds.height > 120
+        else { return failed("请恢复 Codex 主窗口并关闭对话框。") }
         let title = text(window, kAXTitleAttribute)
         let windows = attribute(ax, kAXWindowsAttribute) as? [AXUIElement] ?? []
         let count = windows.filter { text($0, kAXSubroleAttribute) == kAXStandardWindowSubrole }.count
-        var header = Header()
-        inspect(window, title: title, window: bounds, depth: 0, inBanner: false,
-                inToolbar: false, header: &header)
+        let header = ChatHeader(NativeElement(node:window), title:title, window:bounds)
+        if header.needsAccessibility { requestWebTree(ax, pid:pid, started:launched) }
+        let chatTitle = header.chatTitle
+        let draft = header.draft
+        guard chatTitle != nil || draft else { return failed(header.issue) }
+        let mainFrame = header.main?.bounds
         let focusedInChat = unobstructedFocus(ax,in:window)
         let rail = measureDock && count == 1 && header.tabsClosed && focusedInChat
-            ? header.main.flatMap { measureRail($0,window:bounds) } : nil
+            ? header.main.flatMap { measureRail($0.node,window:bounds) } : nil
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               let current = attribute(ax, kAXFocusedWindowAttribute), CFEqual(current, window),
-              text(window, kAXTitleAttribute) == title, !header.obscured,
-              let latest = frame(window) else { return nil }
-        let chat = header.chatToolbar && header.titleMatches
-        let draft = !chat && header.mainContent &&
-            ["", "Codex", "ChatGPT", "新建聊天", "新聊天", "New chat", "New Chat"].contains(title)
-        guard chat || draft else { return nil }
+              text(window, kAXTitleAttribute) == title, let latest = frame(window)
+        else { return failed("Codex 正在切换窗口或聊天，稍后自动重试。") }
         let started = Int64(launched.timeIntervalSince1970 * 1000)
         let key = String(CFHash(window))
         let rect = appKitFrame(latest, primaryHeight: CGDisplayBounds(CGMainDisplayID()).height)
         let blocker: String
-        if header.remaining <= 0 || header.mainFrame == nil { blocker = "layout" }
+        if header.remaining <= 0 || mainFrame == nil { blocker = "layout" }
         else if !header.tabsClosed { blocker = "sidebar" }
-        else if let main = header.mainFrame, main.width < 760 || main.height < latest.height * 0.7 { blocker = "content" }
-        else if let main = header.mainFrame, abs(main.maxX-latest.maxX) > 8 { blocker = "edge" }
+        else if let main = mainFrame, main.width < 760 || main.height < latest.height * 0.7 { blocker = "content" }
+        else if let main = mainFrame, abs(main.maxX-latest.maxX) > 8 { blocker = "edge" }
         else if !focusedInChat { blocker = "focus" }
         else { blocker = "" }
         var result: [String:Any] = [
             "macOS": true, "pid": Int(pid), "started": started, "hwnd": key,
-            "epoch": key, "macWindowCount": count, "title": chat ? title : "",
-            "titleButton": chat, "project": header.project, "newChat": draft,
+            "epoch": key, "macWindowCount": count, "title": chatTitle ?? "",
+            "titleButton": chatTitle != nil, "project": header.project, "newChat": draft,
             "canDock": count == 1 && blocker.isEmpty, "dockBlocker":blocker, "windowTitle":title,
             "x": rect.minX, "y": rect.minY,
             "width": rect.width, "height": rect.height

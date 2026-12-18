@@ -9,7 +9,10 @@ struct ChatTarget {
     static func hostRunning() -> Bool { true }
     static var sample: JSON?
     static var host: NSWindow?
-    static func current(measureDock:Bool = false) -> JSON? { sample }
+    static func current(measureDock:Bool = false, onFailure:(String)->Void = { _ in }) -> JSON? {
+        if sample == nil { onFailure("未读到 Codex 界面") }
+        return sample
+    }
     static func movingFrame(matching header: JSON) -> CGRect? { host?.frame }
     static func updateHeader(bottom:CGFloat = 198, width:CGFloat = 300) {
         guard let r = host?.frame else { sample = nil; return }
@@ -110,11 +113,12 @@ struct VerifyDock {
             scroll.contentView.scroll(to:start)
             scroll.reflectScrolledClipView(scroll.contentView)
         }
-        require(panel.isVisible && !board.placement.hint.isEmpty,"initial wait")
+        require(panel.isVisible && board.placement.hint == "未读到 Codex 界面","initial wait")
         ChatTarget.host = host
         ChatTarget.updateHeader()
         desktop.tick()
         check("automatic recovery")
+        require(board.targetIssue.isEmpty, "clear the failed probe after recovery")
         ChatTarget.updateHeader(bottom:280)
         desktop.tick()
         check("expand native card",bottom:280)

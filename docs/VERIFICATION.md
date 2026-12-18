@@ -71,7 +71,7 @@ For a focused local check, run `node --test test/install.test.mjs test/mac-board
 
 For a signed-in desktop check on macOS 13 or later, use Apple Command Line Tools or Xcode and a disposable project.
 
-1. Check that `version` is `1.1.1` and `hookVersion` is `1.1.0`. Open a new Codex window, review the updated hooks and verify all three in the target project. Never edit trust decisions in a test.
+1. Check that `version` is `1.1.2` and `hookVersion` is `1.1.0`. Open a new Codex window, review the updated hooks and verify all three in the target project. Never edit trust decisions in a test.
 2. Verify the menu bar icon, standalone quotas, refresh and update check without Accessibility access. Compare both providers’ windows with the local URL from `node scripts/quota-panel.mjs`. Keep raw account details and quota readings out of public reports.
 3. With the user's Accessibility grant, keep one Codex window in front. Verify that switching requires a unique local chat or draft and that a second window prevents changes. Test docking with the right panel closed. Switch away or expand a right-side panel to check that the board does not cover it.
 4. In a disposable chat, send `/agy` and then an ordinary message requesting a test word. Verify the reply, send `/agyoff` and check that reception is off. Test login startup only when requested. After an upgrade, compare `version` and `loadedVersion` from `node scripts/install-mac.mjs status` before and after restarting the board.

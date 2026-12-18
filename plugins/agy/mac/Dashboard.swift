@@ -70,11 +70,12 @@ struct Dashboard: View {
     private var ready:Bool { mode.string("hookState") == "ready" && (!kiro || mode.flag("kiroReady")) }
     private var pending:Bool { mode.flag("active") && !ready }
     private var label:String {
+        if !model.targetIssue.isEmpty { return model.targetIssue }
         if ready { return "Hooks 已就绪 · 3/3" }
         if mode.flag("newChat") && mode.string("hookState").isEmpty { return "首条消息时核验 Hooks" }
         if !mode.string("hookLabel").isEmpty { return mode.string("hookLabel") }
         if !mode.string("label").isEmpty { return mode.string("label") }
-        return ChatTarget.isTrusted ? "暂未识别当前聊天" : "聊天开关需要辅助功能权限"
+        return ChatTarget.isTrusted ? "正在核对当前聊天…" : "聊天开关需要辅助功能权限"
     }
     private var next:String {
         if !mode.flag("available") { return "在目标聊天输入 /agy 或 /kiro 开启接待。" }
@@ -284,7 +285,7 @@ struct Dashboard: View {
     private func main(_ width:CGFloat) -> some View {
         let summary = attached ? (dockSummary ?? (width < 250)) : model.prefs.compact
         return VStack(alignment:.leading,spacing:4) {
-            if !model.placement.hint.isEmpty { Text(model.placement.hint).foregroundColor(.secondary) }
+            if !model.placement.hint.isEmpty && model.targetIssue.isEmpty { Text(model.placement.hint).foregroundColor(.secondary) }
             chat
             Hairline().padding(.vertical,2)
             refresh(width,summary:summary)

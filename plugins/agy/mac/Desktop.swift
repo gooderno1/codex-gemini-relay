@@ -192,14 +192,14 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else { goneAt = nil }
         guard showing && (board.wantsDock || board.page == .main) else { return }
         if board.wantsDock && followMovement() { return }
-        let header = ChatTarget.current(measureDock:board.wantsDock)
+        let header = board.readTarget(measureDock:board.wantsDock)
         if board.page == .main { board.inspect(header) }
         if board.wantsDock { position(header,reset:false,reveal:false) }
         if panel.isVisible && board.page == .main { board.refresh(force:false) }
     }
     private func layout(reset:Bool, reveal:Bool = true) {
         guard showing else { return }
-        let header = board.wantsDock || board.page == .main ? ChatTarget.current(measureDock:board.wantsDock) : nil
+        let header = board.wantsDock || board.page == .main ? board.readTarget(measureDock:board.wantsDock) : nil
         if board.page == .main { board.inspect(header) }
         position(header,reset:reset,reveal:reveal)
     }
@@ -225,7 +225,8 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let previous = board.placement
         let next = previous.next(requested:board.wantsDock, reveal:reveal,
                                  trusted:ChatTarget.isTrusted, header:header,
-                                 screens:NSScreen.screens.map { $0.visibleFrame }, contentSize:measured[board.page])
+                                 screens:NSScreen.screens.map { $0.visibleFrame }, contentSize:measured[board.page],
+                                 targetIssue:board.targetIssue)
         if next != previous {
             board.placement = next
             bar.button?.toolTip = next.hint.isEmpty ? panel.title : next.hint

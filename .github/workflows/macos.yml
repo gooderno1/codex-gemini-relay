@@ -18,6 +18,8 @@ jobs:
         with:
           node-version: 24
       - run: npm test
+      - name: Verify the Mac chat header and Swift to Node switch handshake
+        run: node scripts/verify-mac-chat.mjs
       - name: Install, load the plugin and run the updater in an isolated checkout
         shell: bash
         run: |

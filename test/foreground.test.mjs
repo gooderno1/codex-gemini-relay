@@ -6,7 +6,7 @@ import path from "node:path";
 import {DatabaseSync} from "node:sqlite";
 import {setTimeout as delay} from "node:timers/promises";
 import {recognitionQueue} from "../plugins/agy/overlay/recognition.mjs";
-import {cardModes, routeReader} from "../plugins/agy/overlay/chat-mode.mjs";
+import {cardModes, macBoardRoutes, routeReader} from "../plugins/agy/overlay/chat-mode.mjs";
 import {rootKey} from "../plugins/agy/lib/history.mjs";
 import {registry, frontdeskMode} from "../plugins/agy/lib/registry.mjs";
 import {hookStatus} from "../plugins/agy/lib/routing.mjs";
@@ -192,6 +192,65 @@ test("Mac foreground identity rejects duplicate windows, title-only matches and 
   assert.ok(!(await inspect(mac,enabled.token,"fullExecution")).available);
 });
 
+
+test("Mac requires explicit window removal and a newer owner sync before enabling the remaining chat",async t=>{
+  const {home,readers}=catalog(t);
+  const db=new DatabaseSync(path.join(home,"state_5.sqlite"));
+  db.prepare("UPDATE threads SET title='第二条' WHERE id=?").run(ids[1]);
+  db.close();
+  const started=Date.now()-60000;
+  const mac={macOS:true,macWindowCount:1,hwnd:"main",pid:481,started,title:"同名",titleButton:true,epoch:1};
+  const dir=path.join(home,...new Date(started).toISOString().slice(0,10).split("-"));
+  mkdirSync(dir,{recursive:true});
+  const log=path.join(dir,"desktop-481-t0-a.log"), rotated=path.join(dir,"desktop-481-t0-b.log");
+  const event=(ms,body)=>new Date(started+ms).toISOString()+" info IAB_LIFECYCLE "+body+"\n";
+  const sync=(ms,w)=>event(ms,"received browser sidebar owner sync ownerRoutePath=/local/"+ids[w-1]+" windowId="+w);
+  const close=(ms,w)=>event(ms,"removed browser session window windowId="+w)
+    .replace(" info "," info [browser-session-registry] ");
+  let onConfirm=()=>true;
+  const readRoutes=macBoardRoutes(home);
+  const inspect=cardModes({home,readRoutes,confirm:async()=>onConfirm(),checkHooks:async()=>({status:"ready"})});
+  readers.push(inspect);
+  const blocked=async (header,reason)=>{
+    const mode=await inspect(header);
+    assert.ok(!mode.available && !mode.token);
+    assert.match(mode.label,reason);
+  };
+  await blocked(mac,/未收到/);
+  writeFileSync(log,sync(1,1));
+  await blocked({...mac,macWindowCount:2},/只保留一个/);
+  await blocked({...mac,title:"其他标题"},/标题或项目/);
+  const original=await inspect(mac);
+  assert.ok(original.token);
+  appendFileSync(rotated,sync(2,2)+sync(3,1));
+  writeFileSync(path.join(dir,"desktop-1481-t0-a.log"),close(4,2));
+  appendFileSync(log,close(-1,2)+close(4,2).replace("browser-session-registry","other"));
+  await blocked(mac,/多个窗口/);
+  appendFileSync(log,close(4,2).trimEnd());
+  await blocked(mac,/多个窗口/);
+  appendFileSync(log,"\n");
+  await blocked(mac,/未收到/);
+  appendFileSync(log,sync(4,1));
+  await blocked(mac,/未收到/);
+  appendFileSync(log,sync(5,1));
+  // A worker re-reading all files sees the close before the older second
+  // window's route. File order must never resurrect that window.
+  assert.deepEqual(macBoardRoutes(home)(mac),[ids[0]]);
+  assert.deepEqual(routeReader(home)(mac).sort(),ids);
+  assert.ok((await inspect(mac,original.token,"reception")).stale);
+  const fresh=await inspect(mac);
+  assert.ok(fresh.token && !fresh.active);
+  const enabled=await inspect(mac,fresh.token,"reception");
+  assert.ok(enabled.active);
+  onConfirm=()=>{appendFileSync(rotated,close(6,1));return true;};
+  assert.ok(!(await inspect(mac,enabled.token,"fullExecution")).available);
+  await blocked(mac,/未收到/);
+  assert.deepEqual(macBoardRoutes(home)(mac),[]);
+  assert.deepEqual(readRoutes({...mac,pid:482}),[]);
+  const saved=registry(true);
+  readers.push(saved);
+  assert.equal(saved.prepare("SELECT count(*) AS n FROM frontdesk_switches").get().n,1);
+});
 
 test("Mac rapid switching across two same-title projects rejects 100 cross-project clicks and 100 replays", async t => {
   const {home,readers} = catalog(t);

@@ -73,7 +73,8 @@ enum Docking: Equatable {
         }
     }
 
-    func next(requested: Bool, reveal: Bool, trusted: Bool, header: JSON?, screens: [CGRect], contentSize:CGSize? = nil) -> Docking {
+    func next(requested: Bool, reveal: Bool, trusted: Bool, header: JSON?, screens: [CGRect],
+              contentSize:CGSize? = nil, targetIssue:String = "") -> Docking {
         guard requested else { return .independent }
         func blocked(_ reason: String) -> Docking {
             // Yield to previews and other apps after attaching. An explicit
@@ -84,7 +85,7 @@ enum Docking: Equatable {
         guard trusted else { return blocked("请为看板开启辅助功能权限，授权后会自动吸附。") }
         guard let h = header, let x = h["x"] as? CGFloat, let y = h["y"] as? CGFloat,
               let width = h["width"] as? CGFloat, let height = h["height"] as? CGFloat else {
-            return blocked("回到 Codex 聊天并关闭预览后，看板会自动吸附。")
+            return blocked(targetIssue.isEmpty ? "正在核对 Codex 窗口，稍后自动重试。" : targetIssue)
         }
         guard h["macWindowCount"] as? Int == 1 else {
             return blocked("请只保留一个 Codex 窗口，看板会自动吸附。")

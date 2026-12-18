@@ -1,4 +1,4 @@
-import { watch, readFileSync, statSync } from "node:fs";
+import { watch, readFileSync, statSync, readdirSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -11,7 +11,7 @@ import { probeKiro } from "../lib/kiro.mjs";
 import { defaultKiroModel, validModel } from "../lib/kiro-commands.mjs";
 import { creditText } from "./format.mjs";
 
-import { logs, routeReader, selectedDraft } from "../lib/desktop-routes.mjs";
+import { logs, routeReader, selectedDraft, updateRoutes } from "../lib/desktop-routes.mjs";
 import { draftMode, toggleDraft } from "../lib/drafts.mjs";
 export { routeReader, updateRoutes } from "../lib/desktop-routes.mjs";
 
@@ -135,19 +135,96 @@ function hookFields(hooks) {
     [problems.map(c => c.name + "：" + reasons[c.status]).join("；"),hooks.hint].filter(Boolean).join("。") || null};
 }
 
+// Include UTC and local launch dates without walking unrelated log archives.
+function macWindowLogs(directory, {started,pid}) {
+  const first = new Date(started-86400000).toISOString().slice(0,10);
+  const last = new Date(Date.now()+86400000).toISOString().slice(0,10);
+  const files = [];
+  function visit(dir, prefix) {
+    for (const entry of readdirSync(dir,{withFileTypes:true})) {
+      const {name} = entry;
+      if (prefix.length === 10) {
+        if (entry.isFile() && name.includes("-"+pid+"-t0-") && name.endsWith(".log"))
+          files.push(path.join(dir,name));
+      } else if (entry.isDirectory() && (prefix ? /^\d{2}$/ : /^\d{4}$/).test(name)) {
+        const date = prefix ? prefix+"-"+name : name;
+        if (date >= first.slice(0,date.length) && date <= last.slice(0,date.length))
+          visit(path.join(dir,name),date);
+      }
+    }
+  }
+  visit(directory,"");
+  return files.sort();
+}
+
+// The hook snapshot intentionally keeps the full draft history. Only the Mac
+// card needs the current set of windows. Compare event times across rotations,
+// never file order or mtime. A close alone cannot select an older window.
+export function macBoardRoutes(directory = logs) {
+  const positions = new Map(), routes = new Map(), closed = new Map();
+  let processKey, lastClose = 0;
+  function entries(header) {
+    const key = header.pid + "/" + header.started;
+    if (processKey !== key) {
+      positions.clear(); routes.clear(); closed.clear(); lastClose = 0;
+      processKey = key;
+    }
+    const files = macWindowLogs(directory,header);
+    if ([...positions.keys()].some(file=>!files.includes(file))) { processKey = null; return []; }
+    for (const file of files) {
+      const fd = openSync(file,"r");
+      try {
+        const {size,ino} = fstatSync(fd);
+        const previous = positions.get(file);
+        let offset = previous?.offset ?? 0;
+        if (offset > size || (previous && previous.ino !== ino)) { processKey = null; return []; }
+        let tail = "";
+        while (offset < size) {
+          const buf = Buffer.alloc(Math.min(size-offset,262144));
+          const count = readSync(fd,buf,0,buf.length,offset);
+          if (!count) { processKey = null; return []; }
+          offset += count;
+          const chunk = tail + buf.toString("latin1",0,count);
+          const end = chunk.lastIndexOf("\n")+1;
+          tail = chunk.slice(end);
+          const lines = chunk.slice(0,end);
+          updateRoutes(routes,lines,header.started);
+          if (!lines.includes("IAB_LIFECYCLE removed browser session window ")) continue;
+          for (const [,stamp,id] of lines.matchAll(/^(\S+) info (?:\[browser-session-registry\] )?IAB_LIFECYCLE removed browser session window windowId=(\d+)\r?$/gm)) {
+            const time = Date.parse(stamp);
+            if (time >= header.started && time > (closed.get(id) ?? 0)) {
+              closed.set(id,time);
+              lastClose = Math.max(lastClose,time);
+            }
+          }
+        }
+        positions.set(file,{ino,offset:offset-tail.length});
+      } finally { closeSync(fd); }
+    }
+    const live = [...routes.values()].filter(row=>row.time > (closed.get(row.window) ?? 0));
+    return live.length === 1 && live[0].time <= lastClose ? [] : live;
+  }
+  const read = header => entries(header).map(row=>row.id).filter(Boolean);
+  read.entries = entries;
+  return read;
+}
+
 // Electron window IDs in the route log cannot be equated with native AX
 // handles. A single standard window and one live route are required together.
 function macRoute(header, readRoutes) {
+  if (header.macWindowCount > 1) return {label:"请只保留一个 Codex 窗口"};
   if (!header.hwnd || header.macWindowCount !== 1 || header.documentRoute ||
       !Number.isSafeInteger(header.pid) || header.pid <= 0 ||
-      !Number.isSafeInteger(header.started) || header.started <= 0) return null;
+      !Number.isSafeInteger(header.started) || header.started <= 0) return {label:"请点回目标 Codex 窗口"};
   try {
     const entries = readRoutes.entries(header);
-    if (entries.length !== 1) return null;
+    if (entries.length > 1) return {label:"多个窗口记录未能区分，请重启 Codex"};
     const [row] = entries;
-    if (!row.window || !Number.isSafeInteger(row.time) || row.time < header.started) return null;
-    return (header.newChat ? row.pending && row.client : row.id) ? row : null;
-  } catch { return null; }
+    if (!row?.window || !Number.isSafeInteger(row.time) || row.time < header.started)
+      return {label:"未收到窗口切换记录，请切走再切回"};
+    return (header.newChat ? row.pending && row.client : row.id)
+      ? {route:row} : {label:"请切回本机聊天并重新核验"};
+  } catch { return {label:"无法读取窗口日志，请重启 Codex"}; }
 }
 
 function selection(agy,kiro) {
@@ -176,7 +253,7 @@ function modelOption({id,context,multiplier}) {
   return {id,label:[id,limit,cost].join(" · ")};
 }
 
-export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, probe = probeKiro, prior = null, confirm,
+export function cardModes({readRoutes = process.platform === "darwin" ? macBoardRoutes() : routeReader(), checkHooks = hookStatus, probe = probeKiro, prior = null, confirm,
   home = process.env.CODEX_HOME || path.join(homedir(),".codex")} = {}) {
   const indexFile = path.join(home,"session_index.jsonl");
   const {annotate,primaryRoot} = projectReader(home);
@@ -185,15 +262,15 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, 
   async function inspect(header, clickedToken, control = "reception", channel) {
     const unknown = (label = "正在识别当前聊天") => { current = null; return { available:false, token:"", label }; };
     const refresh = Boolean(clickedToken) || control === "refreshHooks";
-    const route = header?.macOS && macRoute(header,readRoutes);
+    const {route,label} = header?.macOS ? macRoute(header,readRoutes) : {};
     if (header?.macOS && (!route || (clickedToken && !confirm))) {
-      return unknown("请在单个 Codex 窗口打开目标聊天，或用 /agy");
+      return unknown(label ?? "未能确认前台聊天，请重新核验");
     }
     // A new route record invalidates the old click even after A → B → A.
     const revision = route ? {routeTime:route.time,routeWindow:route.window} : {};
     function routeUnchanged() {
       if (!route) return true;
-      const latest = macRoute(header,readRoutes);
+      const {route:latest} = macRoute(header,readRoutes);
       return latest?.window === route.window && latest.time === route.time &&
         latest.id === route.id && latest.client === route.client;
     }
@@ -315,7 +392,7 @@ export function cardModes({readRoutes = routeReader(), checkHooks = hookStatus, 
       for (const row of rows) row.title = names.get(row.id) ?? row.title;
       if (header.project) annotate(rows);
       const matches = rows.filter(row => matchesHeader(header,row));
-      if (!matches.length) return unknown();
+      if (!matches.length) return unknown(header.macOS ? "标题或项目与本地记录不符，请重新打开聊天" : undefined);
       let ids = [];
       if (!header.documentRoute) {
         try { ids = readRoutes(header); } catch { /* The foreground header still allows read-only display. */ }

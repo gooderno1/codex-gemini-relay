@@ -1,6 +1,6 @@
 {
   "name": "agy",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "在 Codex 原聊天用 /agy 或 /kiro 选择开发协作方，支持独立复核、单次授权、Crew 后台任务与订阅用量看板。",
   "skills": "./skills/",
   "interface": {

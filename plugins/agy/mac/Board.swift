@@ -24,6 +24,7 @@ final class Board: ObservableObject {
     @Published var fetching = false
     @Published var quotaError = ""
     @Published var mode: JSON = [:]
+    @Published var targetIssue = ""
     @Published var hooksOpen = false
     @Published var changing = false
     @Published var notice = ""
@@ -177,7 +178,13 @@ final class Board: ObservableObject {
             if self.queuedRefresh { self.queuedRefresh = false; self.inspect(h,control:"refreshHooks") }
         }
     }
-    func action(_ name:String) { inspect(ChatTarget.current(),control:name) }
+    func readTarget(measureDock:Bool = false) -> JSON? {
+        var issue = ""
+        let header = ChatTarget.current(measureDock:measureDock) { issue = $0 }
+        if targetIssue != issue { targetIssue = issue }
+        return header
+    }
+    func action(_ name:String) { inspect(readTarget(),control:name) }
     var installTarget:String? {
         let version = update.string("latest")
         return update.string("status") == "available" && version.range(of:#"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$"#,options:.regularExpression) != nil ? version : nil

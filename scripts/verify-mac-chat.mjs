@@ -61,13 +61,68 @@ lines.on("line",line=>{
   writeFileSync(main,String.raw`
 import Foundation
 import Darwin
+import ApplicationServices
 
 func check(_ ok: Bool, _ name: String) {
     if !ok { fputs("Mac verification failed: \(name)\n", stderr); exit(1) }
 }
 let input = try JSONSerialization.jsonObject(with: FileHandle.standardInput.readDataToEndOfFile()) as! JSON
 guard let relay = Relay() else { exit(2) }
-let header = input.object("header")
+var header = input.object("header")
+
+// Start before the old pipe test's preconstructed header. Exercise the same
+// bounded traversal and name selection used by the live AX reader.
+struct Element: HeaderElement {
+    let role: String, subrole: String, title: String, label: String, value: String
+    let descendants: [Element]
+    let conversationTitle: Bool
+    var bounds: CGRect? { nil }
+    var pressed: Bool { false }
+    init(_ role:String, subrole:String = "", title:String = "", label:String = "", value:String = "",
+         marked:Bool = false, children:[Element] = []) {
+        self.role = role; self.subrole = subrole; self.title = title; self.label = label
+        self.value = value; self.conversationTitle = marked; self.descendants = children
+    }
+    func string(_ key:String) -> String {
+        switch key {
+        case kAXRoleAttribute: return role
+        case kAXSubroleAttribute: return subrole
+        case kAXTitleAttribute: return title
+        case kAXDescriptionAttribute: return label
+        case kAXValueAttribute: return value
+        default: return ""
+        }
+    }
+}
+let name = header.string("title")
+let screen = CGRect(x:0,y:0,width:1200,height:800)
+func scan(_ items:[Element], _ title:String = name) -> ChatHeader<Element> {
+    ChatHeader(Element("AXWindow",children:items),title:title,window:screen)
+}
+let classic = Element("AXToolbar",label:"聊天工具栏",children:[Element("AXStaticText",value:name)])
+let banner = Element("AXGroup",subrole:"AXLandmarkBanner",children:[classic])
+let main = Element("AXGroup",subrole:"AXLandmarkMain",children:[classic])
+let sidebar = Element("AXGroup",subrole:"AXLandmarkNavigation",children:Array(repeating:classic,count:200))
+let shell = scan([])
+check(shell.needsAccessibility && shell.chatTitle == nil && !shell.draft, "cold Electron shell")
+check(scan([banner,main]).chatTitle == name, "original banner and static text")
+check(scan([sidebar,main]).chatTitle == nil, "ignore sidebar and transcript")
+check(scan([banner,main,Element("AXSheet")]).chatTitle == nil, "sheet")
+check(scan([banner,main],"Another").chatTitle == nil, "mismatched title")
+check(scan([banner,classic,main]).chatTitle == nil, "two chat toolbars")
+check(scan([main],"New chat").draft, "new draft")
+let wrapped = Element("AXButton",children:[Element("AXStaticText",title:name)])
+let alternate = Element("AXToolbar",title:"聊天工具列",children:[
+    wrapped, Element("AXImage",title:"專案：Example"), Element("AXButton",title:"顯示分頁")])
+let result = scan([sidebar,alternate,main],name + " — Codex")
+check(result.chatTitle == name && result.project == "Example" && result.tabsClosed, "alternate chrome")
+let inline = Element("AXGroup",subrole:"AXLandmarkBanner",children:[Element("AXButton",title:name,marked:true)])
+check(scan([inline,main],"Codex").chatTitle == name, "marked title with generic window")
+check(scan([inline,main],"Different").chatTitle == nil, "conflicting window")
+check(scan([Element("AXToolbar",title:"Chat toolbar",children:[Element("AXButton",title:name)])]).chatTitle == name,
+      "title attributes without banner")
+header["title"] = result.chatTitle
+header["project"] = result.project
 func append(_ key: String) throws {
     let stream = try FileHandle(forWritingTo: URL(fileURLWithPath:input.string("log")))
     defer { try? stream.close() }
@@ -103,7 +158,7 @@ check(!denied.object("mode").flag("available"), "denied click")
 check(!request(header).object("mode").flag("active"), "denied click left state untouched")
 let accepted = request(header,prior,"reception",allow:true)
 check(accepted.object("mode").flag("active") && !accepted.object("mode").flag("fullExecution"), "reception")
-let replay = request(header,prior,"fullExecution",allow:true).object("mode")
+let replay = request(header,prior,"fullExecution").object("mode")
 check(replay.flag("stale") && !replay.flag("fullExecution"), "replayed click")
 let full = request(header,accepted.object("prior"),"fullExecution",allow:true).object("mode")
 check(full.flag("active") && full.flag("fullExecution"), "full execution")
@@ -141,7 +196,7 @@ for (x,y,expectedY) in [(-1770.0,100.0,180.0),(1550.0,400.0,-120.0),(90.0,-1000.
 print("verified")
 `);
   execFileSync("/usr/bin/xcrun",["swiftc","-warnings-as-errors","plugins/agy/mac/Relay.swift",
-    "plugins/agy/mac/ChatTarget.swift","plugins/agy/mac/Docking.swift",main,"-o",binary],{cwd:root,timeout:120000});
+    "plugins/agy/mac/ChatHeader.swift","plugins/agy/mac/ChatTarget.swift","plugins/agy/mac/Docking.swift",main,"-o",binary],{cwd:root,timeout:180000});
   // Use an allowlist. In particular, do not inherit user state, NODE_OPTIONS,
   // model credentials, plugin paths, or an existing session ID.
   const env = {
@@ -162,7 +217,7 @@ print("verified")
     assert.ok(input.nextDraft.includes("conversationId="+drafts[0].client+" "));
     assert.deepEqual([drafts[0].active,drafts[0].full_execution],[1,1]);
   } finally { saved.close(); }
-  console.log("Mac relay passed: 10 Swift → Node exchanges, denial, acceptance, replay, draft switch, quota and 4 screen offsets.");
+  console.log("Mac relay passed: AX header fixtures, 10 Swift → Node exchanges, denial, acceptance, replay, draft switch, quota and 4 screen offsets.");
 } finally {
   rmSync(home,{recursive:true,force:true});
 }
