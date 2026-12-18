@@ -11,6 +11,43 @@ protocol HeaderElement {
     var classes: [String] { get }
 }
 
+// Only keep the local route of the document containing the chat chrome.
+// A shell with no route allows title-based matching. An explicit non-local
+// or contradictory address must never fall back to a local namesake.
+enum ChatDocument: Equatable {
+    case shell, local(String), unsupported
+
+    init(_ address:String) {
+        guard !address.isEmpty else { self = .shell; return }
+        guard address.hasPrefix("app://-/"), let url = URLComponents(string:address),
+              url.host == "-", url.user == nil, url.password == nil, url.port == nil else {
+            self = .unsupported; return
+        }
+        var path = url.percentEncodedPath
+        var query = url.queryItems ?? []
+        if let hash = url.percentEncodedFragment, !hash.isEmpty {
+            guard ["/","/index.html"].contains(path), hash.hasPrefix("/"),
+                  let route = URLComponents(string:hash), route.host == nil, route.fragment == nil else {
+                self = .unsupported; return
+            }
+            path = route.percentEncodedPath
+            query += route.queryItems ?? []
+        }
+        let hosts = query.filter { $0.name == "hostId" }
+        guard hosts.isEmpty || (hosts.count == 1 && hosts[0].value == "local") else {
+            self = .unsupported; return
+        }
+        if ["/","/index.html"].contains(path) { self = .shell; return }
+        let pattern = #"^/local/(client-new-thread:)?[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"#
+        self = path.range(of:pattern, options:.regularExpression) == nil ? .unsupported : .local(path)
+    }
+
+    mutating func include(_ other:ChatDocument) {
+        if self == .shell { self = other }
+        else if other != .shell && self != other { self = .unsupported }
+    }
+}
+
 struct ChatHeader<Node: HeaderElement> {
     private let window: CGRect
     private let title: String
@@ -20,6 +57,7 @@ struct ChatHeader<Node: HeaderElement> {
     private var sawBanner = false
     private var sawMain = false
     private var incomplete = false
+    private(set) var document = ChatDocument.shell
     private(set) var main: Node?
     private(set) var tabsClosed = false
     private var obscured = false
@@ -28,7 +66,9 @@ struct ChatHeader<Node: HeaderElement> {
     init(_ root: Node, title: String, window: CGRect) {
         self.title = title
         self.window = window
-        inspect(root, depth: 0, inBanner: false, inToolbar: false, inTitle: false)
+        let address = root.string(kAXDocumentAttribute)
+        if address.hasPrefix("app://") { document = ChatDocument(address) }
+        inspect(root, depth: 0, inBanner: false, inToolbar: false, inTitle: false, page:nil)
     }
 
     var project: String { projects.first ?? "" }
@@ -58,13 +98,20 @@ struct ChatHeader<Node: HeaderElement> {
             ["AXDialog", "AXSystemDialog", "AXApplicationAlert", "AXApplicationAlertDialog"].contains(subrole)
     }
 
-    private mutating func inspect(_ element: Node, depth: Int, inBanner: Bool, inToolbar: Bool, inTitle: Bool) {
+    private mutating func inspect(_ element: Node, depth: Int, inBanner: Bool, inToolbar: Bool,
+                                  inTitle: Bool, page:ChatDocument?) {
         guard depth < 32, remaining > 0 else { incomplete = true; return }
         remaining -= 1
         let role = element.string(kAXRoleAttribute)
         let subrole = element.string(kAXSubroleAttribute)
         if Self.isDialog(role, subrole) { obscured = true; return }
+        var owner = page
+        if role == "AXWebArea" {
+            guard page == nil else { return } // Never use a nested browser or preview.
+            owner = ChatDocument(element.string(kAXURLAttribute))
+        }
         if subrole == "AXLandmarkMain" {
+            if let owner { document.include(owner) }
             main = sawMain ? nil : element
             sawMain = true
             return
@@ -74,6 +121,7 @@ struct ChatHeader<Node: HeaderElement> {
 
         let banner = inBanner || subrole == "AXLandmarkBanner"
         if banner { sawBanner = true }
+        if subrole == "AXLandmarkBanner", let owner { document.include(owner) }
         if !banner && !inToolbar && role == "AXImage", let image = element.bounds,
            image.width >= window.width * 0.4 || image.height >= window.height * 0.4 {
             obscured = true
@@ -86,7 +134,10 @@ struct ChatHeader<Node: HeaderElement> {
             let names = ["聊天工具栏", "聊天工具列", "Chat toolbar", "Conversation toolbar"]
             toolbar = names.contains(element.string(kAXDescriptionAttribute)) ||
                       names.contains(element.string(kAXTitleAttribute))
-            if toolbar { toolbarCount += 1 }
+            if toolbar {
+                toolbarCount += 1
+                if let owner { document.include(owner) }
+            }
         }
         let button = role == "AXButton" || role == "AXPopUpButton"
         let control = button || role == "AXImage" || role == "AXCheckBox"
@@ -130,7 +181,7 @@ struct ChatHeader<Node: HeaderElement> {
            region.minY > window.minY + 100 || region.width < 20 { return }
         for child in element.descendants {
             if incomplete || obscured { break }
-            inspect(child, depth: depth + 1, inBanner: banner, inToolbar: toolbar, inTitle: marked)
+            inspect(child, depth: depth + 1, inBanner: banner, inToolbar: toolbar, inTitle: marked, page:owner)
         }
     }
 }

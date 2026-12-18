@@ -1,5 +1,21 @@
 import AppKit
 
+// The focused AX window may change without its process, title, frame or even
+// CFHash changing. The reader supplies a fresh identifier on each transition.
+struct DockWindow: Equatable {
+    let pid: pid_t
+    let key: String
+    let focus: String
+
+    init?(_ header: JSON?) {
+        guard let h = header, let pid = h["pid"] as? Int, let id = pid_t(exactly:pid), id > 0,
+              (h["macWindowCount"] as? Int ?? 0) > 0, !h.string("hwnd").isEmpty else { return nil }
+        self.pid = id
+        key = h.string("hwnd")
+        focus = h.string("macFocusID")
+    }
+}
+
 // AX and the host's right-hand card use top-left coordinates. Store the
 // trailing inset so a window drag does not depend on a stale screen origin.
 struct DockRail: Equatable {
@@ -87,8 +103,8 @@ enum Docking: Equatable {
               let width = h["width"] as? CGFloat, let height = h["height"] as? CGFloat else {
             return blocked(targetIssue.isEmpty ? "正在核对 Codex 窗口，稍后自动重试。" : targetIssue)
         }
-        guard h["macWindowCount"] as? Int == 1 else {
-            return blocked("请只保留一个 Codex 窗口，看板会自动吸附。")
+        guard DockWindow(h) != nil else {
+            return blocked("请点回目标 Codex 窗口，确认后会自动吸附。")
         }
         guard h.flag("canDock") else {
             switch h.string("dockBlocker") {

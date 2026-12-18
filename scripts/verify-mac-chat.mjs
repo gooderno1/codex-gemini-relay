@@ -19,10 +19,11 @@ const home = realpathSync(mkdtempSync(path.join(tmpdir(),"relay-mac-chat-")));
 try {
   const codex = path.join(home,".codex"), state = path.join(home,"state");
   const project = path.join(home,"Example"), board = path.join(home,"board");
+  const otherProject = path.join(home,"Other"), other = randomUUID();
   const started = Date.now()-15000;
   const day = new Date(started).toISOString().slice(0,10).split("-");
   const logs = path.join(home,"Library/Logs/com.openai.codex",...day);
-  for (const dir of [codex,state,project,board,logs]) mkdirSync(dir,{recursive:true});
+  for (const dir of [codex,state,project,otherProject,board,logs]) mkdirSync(dir,{recursive:true});
   const thread = randomUUID(), draft = "client-new-thread:"+randomUUID();
   const header = {macOS:true,macWindowCount:1,hwnd:"test",epoch:1,pid:7137,started,
     title:"Synthetic conversation",project:"Example",titleButton:true,canDock:true};
@@ -31,17 +32,20 @@ try {
     db.exec("CREATE TABLE threads(id TEXT PRIMARY KEY,cwd TEXT,title TEXT);"+
       "CREATE TABLE projects(id,name); CREATE TABLE project_roots(project_id,position,path)");
     db.prepare("INSERT INTO threads VALUES(?,?,?)").run(thread,project,header.title);
+    db.prepare("INSERT INTO threads VALUES(?,?,?)").run(other,otherProject,header.title);
     db.prepare("INSERT INTO projects VALUES(1,?)").run(header.project);
     db.prepare("INSERT INTO project_roots VALUES(1,0,?)").run(project);
   } finally { db.close(); }
 
-  function row(offset,client,route) {
+  function row(offset,client,route,window=1) {
     return new Date(started+offset).toISOString()+" info IAB_LIFECYCLE received browser sidebar owner sync "+
-      "conversationId="+client+" ownerRoutePath="+route+" windowId=1\n";
+      "conversationId="+client+" ownerRoutePath="+route+" windowId="+window+"\n";
   }
   const log = path.join(logs,"desktop-"+header.pid+"-t0-synthetic.log");
   writeFileSync(log,row(10,thread,"/local/"+thread));
-  const input = {header,log,firstDraft:row(20,draft,"/"),nextDraft:row(30,"client-new-thread:"+randomUUID(),"/")};
+  const input = {header,log,thread,other,draft,secondWindow:row(12,other,"/local/"+other,2),
+    closeWindow:new Date(started+15).toISOString()+" info [browser-session-registry] IAB_LIFECYCLE removed browser session window windowId=2\n",
+    firstDraft:row(20,draft,"/"),nextDraft:row(30,"client-new-thread:"+randomUUID(),"/")};
 
   // Keep the production hook-status path, including an initial partial frame,
   // but allow only two RPC methods and never invoke a user's installed CLI.
@@ -76,12 +80,14 @@ struct Element: HeaderElement {
     let role: String, subrole: String, title: String, label: String, value: String
     let descendants: [Element]
     let classes: [String]
+    let address: String
     var bounds: CGRect? { nil }
     var pressed: Bool { false }
     init(_ role:String, subrole:String = "", title:String = "", label:String = "", value:String = "",
-         classes:[String] = [], children:[Element] = []) {
+         classes:[String] = [], address:String = "", children:[Element] = []) {
         self.role = role; self.subrole = subrole; self.title = title; self.label = label
         self.value = value; self.classes = classes; self.descendants = children
+        self.address = address
     }
     func string(_ key:String) -> String {
         switch key {
@@ -90,6 +96,7 @@ struct Element: HeaderElement {
         case kAXTitleAttribute: return title
         case kAXDescriptionAttribute: return label
         case kAXValueAttribute: return value
+        case kAXURLAttribute, kAXDocumentAttribute: return address
         default: return ""
         }
     }
@@ -133,6 +140,23 @@ check(scan([Element("AXToolbar",title:"Chat toolbar",children:[Element("AXButton
       "title attributes without banner")
 header["title"] = result.chatTitle
 header["project"] = result.project
+let pathA = "/local/" + input.string("thread")
+let pathB = "/local/" + input.string("other")
+let area = Element("AXWebArea",address:"app://-" + pathA + "?hostId=local&tab=test",children:[banner,main])
+let hashArea = Element("AXWebArea",address:"app://-/index.html#" + pathB,children:[banner,main])
+check(scan([area]).document == .local(pathA), "local foreground document, query removed")
+check(scan([hashArea]).document == .local(pathB), "fragment route")
+let conflict = Element("AXWindow",address:"app://-" + pathB,children:[area])
+check(ChatHeader(conflict,title:name,window:screen).document == .unsupported, "conflicting addresses")
+let host = Element("AXWebArea",address:"app://-/index.html",children:[banner,main,area])
+check(scan([host]).document == .shell, "nested preview is never the chat")
+for invalid in ["https://example.invalid" + pathA,"app://-" + pathA + "?hostId=remote",
+                "app://-/?hostId=remote#" + pathA,"app://-" + pathA + "?hostId=local&hostId=remote",
+                "app://-/settings","app://-/local/partial","app://-/local/../" + pathA] {
+    check(ChatDocument(invalid) == .unsupported, "non-local or ambiguous document")
+}
+let draftPath = "/local/" + input.string("draft")
+check(ChatDocument("app://-" + draftPath) == .local(draftPath), "draft document")
 func append(_ key: String) throws {
     let stream = try FileHandle(forWritingTo: URL(fileURLWithPath:input.string("log")))
     defer { try? stream.close() }
@@ -201,6 +225,48 @@ foreground = nil
 waitForBoard({ !board.changing }, "lost window during write")
 check(!board.canChange && board.mode.isEmpty, "drop stale picker")
 
+// Both chats have the same title, and neither route updates on a focus switch.
+// Start a read in A and switch to B before its delayed hook result can arrive.
+try append("secondWindow")
+var a = header
+a["macWindowCount"] = 2
+a["macFocusID"] = "focus-A"
+var b = a
+b["hwnd"] = "native-other"
+b["macFocusID"] = "focus-B"
+b["project"] = "Other"
+guard case .local(let exactB) = scan([hashArea]).document else { exit(4) }
+b["macDocumentRoute"] = exactB
+foreground = a
+board.action("refreshHooks")
+foreground = b
+board.inspect(b)
+waitForBoard({ board.canChange && board.prior?.string("id") == input.string("other") }, "latest focus wins")
+check(!board.mode.flag("active"), "other window starts in Codex")
+board.action("fullExecution")
+waitForBoard({ board.canChange && board.mode.flag("fullExecution") }, "enable only B")
+foreground = a
+board.inspect(a)
+waitForBoard({ board.canChange && board.prior?.string("id") == input.string("thread") }, "return to A")
+check(board.mode.flag("active") && !board.mode.flag("fullExecution"), "A preserved its own reception")
+board.action("reception")
+foreground = b
+board.inspect(b)
+waitForBoard({ board.canChange && board.prior?.string("id") == input.string("other") }, "switch during click")
+check(board.mode.flag("fullExecution"), "old click cannot change B")
+var ambiguous = a
+ambiguous["project"] = ""
+foreground = ambiguous
+board.inspect(ambiguous)
+waitForBoard({ !board.mode.isEmpty }, "ambiguous title completed")
+check(!board.canChange && board.prior == nil, "no direct route or project, no token")
+ambiguous["macDocumentRoute"] = pathA
+foreground = ambiguous
+board.inspect(ambiguous)
+waitForBoard({ board.canChange && board.prior?.string("id") == input.string("thread") }, "address disambiguates")
+check(board.mode.flag("active") && !board.mode.flag("fullExecution"), "A unchanged after stale click")
+try append("closeWindow")
+
 var draft = header
 draft["epoch"] = 2
 draft["titleButton"] = false
@@ -249,14 +315,14 @@ print("verified")
   try {
     const changes = saved.prepare("SELECT root,thread,active,full_execution FROM frontdesk_switches ORDER BY rowid").all();
     assert.deepEqual(changes.map(r=>[r.root,r.thread,r.active,r.full_execution]),
-      [[project,thread,1,0],[project,thread,1,1],[project,thread,0,0],[project,thread,1,0]]);
+      [[project,thread,1,0],[project,thread,1,1],[project,thread,0,0],[project,thread,1,0],[otherProject,other,1,1]]);
     const drafts = saved.prepare("SELECT root,client,active,full_execution FROM frontdesk_drafts").all();
     assert.equal(drafts.length,1);
     assert.equal(drafts[0].root,project);
     assert.ok(input.nextDraft.includes("conversationId="+drafts[0].client+" "));
     assert.deepEqual([drafts[0].active,drafts[0].full_execution],[1,1]);
   } finally { saved.close(); }
-  console.log("Mac relay passed: AX fixtures, Board actions, 14 Swift → Node exchanges, denial, acceptance, replay, draft switch, quota and 4 screen offsets.");
+  console.log("Mac relay passed: AX document fixtures, multi-window Board actions, focus change during confirmation, delayed results, isolated switch history, drafts and 4 screen offsets.");
 } finally {
   rmSync(home,{recursive:true,force:true});
 }

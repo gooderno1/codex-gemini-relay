@@ -209,21 +209,27 @@ export function macBoardRoutes(directory = logs) {
   return read;
 }
 
-// Electron window IDs in the route log cannot be equated with native AX
-// handles. A single standard window and one live route are required together.
-function macRoute(header, readRoutes) {
-  if (header.macWindowCount > 1) return {label:"请只保留一个 Codex 窗口"};
-  if (!header.hwnd || header.macWindowCount !== 1 || header.documentRoute ||
-      !Number.isSafeInteger(header.pid) || header.pid <= 0 ||
-      !Number.isSafeInteger(header.started) || header.started <= 0) return {label:"请点回目标 Codex 窗口"};
+// A native AX window and an Electron window have different identifiers.
+// Use a local document ID when available. Otherwise require a unique match
+// in the catalog and a complete set of window records, never the newest row.
+const macAddress = /^\/local\/(client-new-thread:)?([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i;
+function macRoute(header, readRoutes, id) {
+  const count = header.macWindowCount;
+  const direct = header.macDocumentRoute?.slice(7);
   try {
     const entries = readRoutes.entries(header);
-    if (entries.length > 1) return {label:"多个窗口记录未能区分，请重启 Codex"};
-    const [row] = entries;
-    if (!row?.window || !Number.isSafeInteger(row.time) || row.time < header.started)
+    if (!entries.length || (!direct && entries.length < count))
       return {label:"未收到窗口切换记录，请切走再切回"};
-    return (header.newChat ? row.pending && row.client : row.id)
-      ? {route:row} : {label:"请切回本机聊天并重新核验"};
+    if (entries.some(r => !r.window || !Number.isSafeInteger(r.time) || r.time < header.started) ||
+        new Set(entries.map(r => r.window)).size !== entries.length || (!direct && entries.length !== count))
+      return {label:"多个窗口记录未能区分，请切回目标聊天"};
+    if (header.newChat && !direct && count > 1)
+      return {label:"未确认当前草稿，首条消息请用 /agy 或 /kiro"};
+    const rows = header.newChat
+      ? entries.filter(r => r.pending && r.client && (!direct || r.client === direct))
+      : entries.filter(r => r.id === id && (!direct || r.id === direct));
+    if (rows.length !== 1) return {label:"窗口与聊天记录不一致，请切回目标聊天"};
+    return {route:rows[0]};
   } catch { return {label:"无法读取窗口日志，请重启 Codex"}; }
 }
 
@@ -262,15 +268,30 @@ export function cardModes({readRoutes = process.platform === "darwin" ? macBoard
   async function inspect(header, clickedToken, control = "reception", channel) {
     const unknown = (label = "正在识别当前聊天") => { current = null; return { available:false, token:"", label }; };
     const refresh = Boolean(clickedToken) || control === "refreshHooks";
-    const {route,label} = header?.macOS ? macRoute(header,readRoutes) : {};
-    if (header?.macOS && (!route || (clickedToken && !confirm))) {
-      return unknown(label ?? "未能确认前台聊天，请重新核验");
+    const mac = header?.macOS === true;
+    if (mac) {
+      if (!header.hwnd || header.documentRoute || (clickedToken && !confirm) ||
+          ![header.macWindowCount,header.pid,header.started].every(n => Number.isSafeInteger(n) && n > 0))
+        return unknown("请点回目标 Codex 窗口");
+      if (header.macDocumentRoute != null) {
+        const match = typeof header.macDocumentRoute === "string" && macAddress.exec(header.macDocumentRoute);
+        if (!match || !!match[1] !== !!header.newChat) return unknown("无法核对本机聊天地址，请切回目标聊天");
+      }
     }
     // A new route record invalidates the old click even after A → B → A.
-    const revision = route ? {routeTime:route.time,routeWindow:route.window} : {};
+    let route;
+    const revision = {};
+    function bindRoute(id) {
+      if (!mac) return;
+      const result = macRoute(header,readRoutes,id);
+      if (!result.route) return unknown(result.label);
+      route = result.route;
+      Object.assign(revision,{routeTime:route.time,routeWindow:route.window,windowCount:header.macWindowCount,
+        focus:header.macFocusID,macDocumentRoute:header.macDocumentRoute});
+    }
     function routeUnchanged() {
       if (!route) return true;
-      const {route:latest} = macRoute(header,readRoutes);
+      const {route:latest} = macRoute(header,readRoutes,route.id);
       return latest?.window === route.window && latest.time === route.time &&
         latest.id === route.id && latest.client === route.client;
     }
@@ -316,6 +337,8 @@ export function cardModes({readRoutes = process.platform === "darwin" ? macBoard
     }
     const file=path.join(home,"state_5.sqlite");
     if (header?.newChat && !header.title) {
+      const blocked = bindRoute();
+      if (blocked) return blocked;
       const prior=current;
       const draft={...unknown("首条消息可用 /agy 开头"),newChat:true};
       if (header.documentRoute) {
@@ -335,7 +358,7 @@ export function cardModes({readRoutes = process.platform === "darwin" ? macBoard
         if (channel?.cancelled()) return draft;
         const show=mode=>root ? withHooks(root,mode) : mode;
         let selected;
-        try { selected=selectedDraft(header,readRoutes); } catch { return show(draft); }
+        try { selected=route ?? selectedDraft(header,readRoutes); } catch { return show(draft); }
         if (!selected || !routeUnchanged()) return show(draft);
         draftDb=readModeRegistry();
         let mode=draftMode(draftDb,root,header,selected);
@@ -346,7 +369,7 @@ export function cardModes({readRoutes = process.platform === "darwin" ? macBoard
         const action=clickedToken && !stale ? await prepare(root,mode) : {};
         if (action.write) {
           if ((confirm && !await confirm()) || channel?.cancelled()) return show({...draft,stale:true});
-          const fresh=selectedDraft(header,readRoutes);
+          const fresh=route ?? selectedDraft(header,readRoutes);
           if (fresh?.client!==selected.client || fresh.window!==selected.window || !routeUnchanged()) return show({...draft,stale:true});
           draftDb?.close();
           draftDb=registry(true);
@@ -359,7 +382,7 @@ export function cardModes({readRoutes = process.platform === "darwin" ? macBoard
       } catch { return {...draft,projectUnverified:true}; }
       finally { draftDb?.close(); }
     }
-    if (!header?.title || (!header.project && header.titleButton !== true)) return unknown();
+    if (!header?.title || (mac && header.newChat) || (!header.project && header.titleButton !== true)) return unknown();
     let db;
     let failureLabel = "聊天记录未能读取";
     try {
@@ -377,7 +400,7 @@ export function cardModes({readRoutes = process.platform === "darwin" ? macBoard
         }
         indexStamp = stamp;
       }
-      let direct;
+      let direct = mac ? header.macDocumentRoute?.slice(7) : undefined;
       if (header.documentRoute) {
         const url = new URL(header.documentRoute,"app://-");
         if (!/^\/local\/[\da-f-]{36}$/i.test(url.pathname) || (url.searchParams.get("hostId") ?? "local") !== "local")
@@ -393,8 +416,12 @@ export function cardModes({readRoutes = process.platform === "darwin" ? macBoard
       if (header.project) annotate(rows);
       const matches = rows.filter(row => matchesHeader(header,row));
       if (!matches.length) return unknown(header.macOS ? "标题或项目与本地记录不符，请重新打开聊天" : undefined);
+      if (mac && matches.length !== 1) return unknown("同名聊天无法区分，请在目标聊天内操作");
+      const blocked = bindRoute(matches[0].id);
+      if (blocked) return blocked;
       let ids = [];
-      if (!header.documentRoute) {
+      if (route) ids = [route.id];
+      else if (!header.documentRoute) {
         try { ids = readRoutes(header); } catch { /* The foreground header still allows read-only display. */ }
       }
       const confirmed = selectChat(header,matches,ids);
@@ -422,14 +449,14 @@ export function cardModes({readRoutes = process.platform === "darwin" ? macBoard
       let mode = selection(agy,kiro);
       const same = current && current.hwnd === header.hwnd && current.id === row.id && current.epoch === header.epoch &&
         current.pid === header.pid && current.started === header.started &&
-        current.routeTime === revision.routeTime && current.routeWindow === revision.routeWindow &&
+        Object.entries(revision).every(([key,value]) => current[key] === value) &&
         current.root === root && current.provider===mode.provider && current.revision===mode.revision &&
         current.turn === mode.turn && current.active === mode.active && current.fullExecution === mode.fullExecution;
       const stale = !!clickedToken && !(confirmed && same && clickedToken === current.token);
       const action=clickedToken && !stale ? await prepare(root,mode) : {};
       if (action.write) {
-        if ((confirm && !await confirm()) || channel?.cancelled() ||
-            (!direct && (selectChat(header,matches,readRoutes(header))?.id !== confirmed.id || !routeUnchanged())))
+        if ((confirm && !await confirm()) || channel?.cancelled() || !routeUnchanged() ||
+            (!mac && !direct && selectChat(header,matches,readRoutes(header))?.id !== confirmed.id))
           return unknown("聊天已切换，请重新操作");
         db?.close();
         db=registry(true);

@@ -194,10 +194,13 @@ struct Dashboard: View {
     }
 
     private func switchRow(_ name:String,_ field:String,_ control:String) -> some View {
-        HStack {
+        let token = mode.string("token")
+        return HStack {
             Text(name).fixedSize(horizontal:false,vertical:true)
             Spacer(minLength:4)
-            Toggle(name,isOn:Binding(get:{ mode.flag(field) },set:{ _ in model.action(control) }))
+            Toggle(name,isOn:Binding(get:{ mode.flag(field) },set:{ _ in
+                if token == mode.string("token") { model.action(control) }
+            }))
                 .labelsHidden().accessibilityLabel(name).disabled(!model.canChange)
         }.frame(minHeight:26)
     }
@@ -474,7 +477,7 @@ private struct Guide:View {
             section("当前聊天","选择 agy 或 Kiro 接待后，默认由 Codex 执行，接待方负责澄清、交办和验收。打开全量执行后，接待方从下一轮起执行和验收。切换或关闭接待也会关闭全量执行。")
             Text("agy 会收到当前聊天可导出的历史、任务、支持的图片和相关工具记录。Kiro 会收到开发任务和必要的执行证据。权限和拒绝决定仍由宿主控制。")
                 .foregroundColor(.secondary).lineSpacing(2)
-            Text("未识别聊天时，在原聊天输入 /agy 或 /kiro 开启，输入 /agyoff 或 /kirooff 退出。").foregroundColor(.secondary)
+            Text("多窗口时，看板跟随当前 Codex 窗口。若同名聊天或草稿无法区分，请在目标聊天输入 /agy 或 /kiro 开启，输入 /agyoff 或 /kirooff 退出。").foregroundColor(.secondary)
             Hairline()
             section("订阅额度","时间按本地时区显示。首页约每两分钟刷新一次，点刷新图标可立即刷新。手动重置余次由服务提供。摘要显示各服务的最低剩余额度。")
             Hairline()

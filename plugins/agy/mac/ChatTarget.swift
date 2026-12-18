@@ -43,7 +43,13 @@ struct ChatTarget {
 
     private struct NativeElement: HeaderElement {
         let node: AXUIElement
-        func string(_ key: String) -> String { ChatTarget.text(node, key) }
+        func string(_ key: String) -> String {
+            if key == kAXURLAttribute || key == kAXDocumentAttribute {
+                let raw = ChatTarget.attribute(node,key)
+                return (raw as? URL)?.absoluteString ?? (raw as? String) ?? ""
+            }
+            return ChatTarget.text(node, key)
+        }
         var bounds: CGRect? { ChatTarget.frame(node) }
         var descendants: [NativeElement] { ChatTarget.children(node).map { NativeElement(node: $0) } }
         var pressed: Bool { (ChatTarget.attribute(node, kAXValueAttribute) as? NSNumber)?.boolValue == true }
@@ -86,6 +92,16 @@ struct ChatTarget {
         return false
     }
 
+    // AX hashes can collide. Keep the actual focused element on the main
+    // run loop and issue a new identity on every observed window change.
+    private static var focus: (window:AXUIElement, id:String)?
+    private static func focusID(_ window: AXUIElement) -> String {
+        if let focus, CFEqual(focus.window,window) { return focus.id }
+        let id = UUID().uuidString
+        focus = (window,id)
+        return id
+    }
+
     // Only refresh geometry for a previously identified window. No cached
     // frame is ever used to grant a chat action or select another window.
     static func movingFrame(matching header: [String: Any]) -> CGRect? {
@@ -98,7 +114,9 @@ struct ChatTarget {
         AXUIElementSetMessagingTimeout(ax,0.06)
         guard let focused = attribute(ax,kAXFocusedWindowAttribute),
               CFGetTypeID(focused) == AXUIElementGetTypeID(),
-              String(CFHash(focused)) == header["hwnd"] as? String else { return nil }
+              String(CFHash(focused)) == header["hwnd"] as? String,
+              let focus, focus.id == header["macFocusID"] as? String,
+              CFEqual(focused,focus.window) else { return nil }
         let window = focused as! AXUIElement
         guard (attribute(window,kAXMinimizedAttribute) as? Bool) == false,
               text(window,kAXTitleAttribute) == header["windowTitle"] as? String,
@@ -126,7 +144,10 @@ struct ChatTarget {
         else { return failed("请恢复 Codex 主窗口并关闭对话框。") }
         let title = text(window, kAXTitleAttribute)
         let windows = attribute(ax, kAXWindowsAttribute) as? [AXUIElement] ?? []
-        let count = windows.filter { text($0, kAXSubroleAttribute) == kAXStandardWindowSubrole }.count
+        let standard = windows.filter { text($0, kAXSubroleAttribute) == kAXStandardWindowSubrole }
+        guard standard.contains(where:{ CFEqual($0,window) }) else {
+            return failed("正在确认前台 Codex 窗口，稍后自动重试。")
+        }
         let header = ChatHeader(NativeElement(node:window), title:title, window:bounds)
         if header.needsAccessibility { requestWebTree(ax, pid:pid, started:launched) }
         let chatTitle = header.chatTitle
@@ -134,7 +155,7 @@ struct ChatTarget {
         guard chatTitle != nil || draft else { return failed(header.issue) }
         let mainFrame = header.main?.bounds
         let focusedInChat = unobstructedFocus(ax,in:window)
-        let rail = measureDock && count == 1 && header.tabsClosed && focusedInChat
+        let rail = measureDock && header.tabsClosed && focusedInChat
             ? header.main.flatMap { measureRail($0.node,window:bounds) } : nil
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               let current = attribute(ax, kAXFocusedWindowAttribute), CFEqual(current, window),
@@ -152,12 +173,17 @@ struct ChatTarget {
         else { blocker = "" }
         var result: [String:Any] = [
             "macOS": true, "pid": Int(pid), "started": started, "hwnd": key,
-            "epoch": key, "macWindowCount": count, "title": chatTitle ?? "",
+            "epoch": key, "macFocusID":focusID(window), "macWindowCount": standard.count, "title": chatTitle ?? "",
             "titleButton": chatTitle != nil, "project": header.project, "newChat": draft,
-            "canDock": count == 1 && blocker.isEmpty, "dockBlocker":blocker, "windowTitle":title,
+            "canDock": blocker.isEmpty, "dockBlocker":blocker, "windowTitle":title,
             "x": rect.minX, "y": rect.minY,
             "width": rect.width, "height": rect.height
         ]
+        switch header.document {
+        case .shell: break
+        case .local(let path): result["macDocumentRoute"] = path
+        case .unsupported: result["macDocumentRoute"] = "unsupported"
+        }
         if let rail, latest == bounds, blocker.isEmpty { result["dockRail"] = rail }
         return result
     }

@@ -8,7 +8,7 @@ import path from "node:path";
 import { rootKey } from "../plugins/agy/lib/history.mjs";
 import { frontdeskMode, modeAt, registry } from "../plugins/agy/lib/registry.mjs";
 import { flow } from "../plugins/agy/lib/workflow.mjs";
-import { cardModes } from "../plugins/agy/overlay/chat-mode.mjs";
+import { cardModes, macBoardRoutes } from "../plugins/agy/overlay/chat-mode.mjs";
 import { routeReader } from "../plugins/agy/lib/desktop-routes.mjs";
 import { route } from "../plugins/agy-hooks/hook.mjs";
 
@@ -34,7 +34,8 @@ async function fixture(t) {
   log();
   const reader=(_,observe)=>routeReader(home,observe);
   const card=async(prior=null,control="reception",view=header,confirm=async()=>true)=>{
-    const inspect=cardModes({home,prior,checkHooks:async()=>({status:"ready"}),readRoutes:reader(),confirm});
+    const inspect=cardModes({home,prior,checkHooks:async()=>({status:"ready"}),
+      readRoutes:view.macOS ? macBoardRoutes(home) : reader(),confirm});
     try {return {...await inspect(view,prior?.token,control),binding:inspect.binding()};}
     finally {inspect.close();}
   };
@@ -144,4 +145,48 @@ test("Mac draft switching requires one focused window and a fresh local route, t
   assert.ok(frontdeskMode(db,root,thread).active);
   assert.equal(db.prepare("SELECT count(*) AS n FROM frontdesk_drafts").get().n,0);
   assert.ok(!(await card(enabled.binding,"fullExecution",mac)).available);
+});
+
+test("Mac drafts in two windows require a focused client ID and only bind the selected client's first turn",async t=>{
+  const {root,db,header,client,thread,card,log,prompt}=await fixture(t);
+  const second="client-new-thread:"+randomUUID();
+  const mac={...header,macOS:true,macWindowCount:2,hwnd:"left"};
+  const left={...mac,macDocumentRoute:"/local/"+client};
+  const right={...mac,hwnd:"right",macDocumentRoute:"/local/"+second};
+  const read=(h,previous,confirm)=>card(previous?.binding,"reception",h,confirm);
+  log(second,"/local/"+second,2);
+  for(const h of [mac,{...mac,documentRoute:left.macDocumentRoute},
+    {...mac,macDocumentRoute:"/local/"+thread},{...mac,macDocumentRoute:"/local/client-new-thread:"+randomUUID()},
+    {...mac,macDocumentRoute:left.macDocumentRoute+"?hostId=remote"}]){
+    const blocked=await read(h);
+    assert.ok(!blocked.available && !blocked.token);
+  }
+  const first=await read(left);
+  assert.ok(first.newChat && first.token && !first.active);
+  assert.equal(first.binding.id,client);
+  const switched=await read(right,first);
+  assert.ok(switched.stale && !switched.active);
+  assert.equal(switched.binding.id,second);
+  assert.equal(switched.binding.window,"2");
+  const moved=await read(right,switched,async()=>{log("client-new-thread:"+randomUUID(),"/",2);return true;});
+  assert.ok(!moved.available && !moved.token);
+  // The registry lazily creates its draft table on the first write.
+  assert.ok(!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='frontdesk_drafts'").get());
+  log(client,"/local/"+client,2);
+  assert.ok(!(await read(left)).token);
+  log(second,"/local/"+second,2);
+  const fresh=await read(right);
+  const enabled=await read(right,fresh);
+  assert.ok(enabled.active && !enabled.fullExecution);
+  assert.ok((await read(right,fresh)).stale);
+  assert.ok(!(await read(left)).active);
+  const row=db.prepare("SELECT client,window_id FROM frontdesk_drafts").get();
+  assert.equal(row.client,second);
+  assert.equal(row.window_id,"2");
+  log(second,"/local/"+thread,2);
+  assert.match((await prompt()).hookSpecificOutput.additionalContext,/agy_submit/);
+  assert.ok(frontdeskMode(db,root,thread).active);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM frontdesk_drafts").get().n,0);
+  assert.ok(!(await read(right)).token);
+  assert.ok(!(await read(mac)).token);
 });

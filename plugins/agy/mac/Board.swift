@@ -128,7 +128,7 @@ final class Board: ObservableObject {
     func invalidate() {
         if observed != nil || !mode.isEmpty {
             epoch += 1; observed = nil; mode = [:]; prior = nil; hooksOpen = false
-            lastInspect = .distantPast; notice = ""
+            lastInspect = .distantPast; notice = ""; queuedRefresh = false
         }
     }
     func inspect(_ header:JSON?, control:String = "") {
@@ -164,9 +164,18 @@ final class Board: ObservableObject {
             return writing && self.epoch == stamp && Self.identity(self.readTarget()) == identity
         }) { result in
             self.inspecting = false; self.changing = false
-            guard self.epoch == stamp, Self.identity(self.readTarget()) == identity else {
+            // Focus may change while the previous window is checking hooks.
+            // Drain only the latest observation. Never replay its predecessor's
+            // click, or clear a new window because an old response arrived.
+            if self.epoch != stamp {
+                if self.observed != nil && self.page == .main { self.inspect(self.readTarget()) }
+                return
+            }
+            let latest = self.readTarget()
+            guard Self.identity(latest) == identity else {
                 self.invalidate()
                 if writing { self.notice = "目标已切换，请返回原聊天核对结果。" }
+                if latest != nil && self.page == .main { self.inspect(latest) }
                 return
             }
             let next = result.object("mode")

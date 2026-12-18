@@ -2,7 +2,7 @@
 
 [简体中文](AI_INSTALL.zh-CN.md) · English
 
-Use this procedure when the user wants to install version **1.1.2** into their current macOS or Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
+Use this procedure when the user wants to install version **1.1.3** into their current macOS or Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
 
 For Kiro, check `relay_status` with `refresh:true`. Confirm `hooks.kiroReady`, the selected account login and model list separately. Only claim continuous reception after a plain test message produces a Kiro receipt. Kiro and agy are optional individually. Crew requires Windows and Kiro CLI.
 
@@ -23,7 +23,7 @@ git clone https://github.com/gooderno1/codex-gemini-relay.git
 cd codex-gemini-relay
 ```
 
-Check that `package.json` names `codex-gemini-relay` at version `1.1.2`. Review `scripts/install.mjs` before running it. Keep the checkout at its final path because it serves as the local marketplace source.
+Check that `package.json` names `codex-gemini-relay` at version `1.1.3`. Review `scripts/install.mjs` before running it. Keep the checkout at its final path because it serves as the local marketplace source.
 
 ## Inspect and apply
 
@@ -44,7 +44,7 @@ node scripts/install.mjs --check --json
 
 ### Mac board and background service
 
-- Expect `version` to be `1.1.2` and `hookVersion` to be `1.1.0`. An existing 1.1.0 companion and its approvals stay in place when the main plugin is updated. Check the three hook states in the target project and ask the user to review only pending entries.
+- Expect `version` to be `1.1.3` and `hookVersion` to be `1.1.0`. An existing 1.1.0 companion and its approvals stay in place when the main plugin is updated. Check the three hook states in the target project and ask the user to review only pending entries.
 - The native board requires macOS 13 or later with Apple Command Line Tools or Xcode. The installer builds the app and a versioned file helper before replacing the managed app. The MCP service uses Node. The `configure-mac-worker` step preserves resources for open connections across upgrades.
 - Look for `mac-board` set to `ready` in the post-check. The next desktop plugin load starts the board. Use `node scripts/install-mac.mjs status` to compare the installed `version`, running `loadedVersion`, `running` and `login`. Use `start` to open an existing board, `restart` to load an upgrade or `stop` to pause automatic launch for this host session. Keep the original checkout.
 - Quotas and updates work without Accessibility permission. For chat recognition and docking, the user can enable Codex Gemini Relay in macOS Accessibility settings. Switches require a single foreground Codex window and a unique match to a local chat or draft. With multiple windows or uncertain identity, use `/agy` or `/agyoff` in the target chat.

@@ -18,7 +18,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var ticking: Timer?
     private var goneAt:Date?
     private var showing = false
-    private let windowEvents = DockWindowEvents()
+    private let windowEvents: DockObserving
+    private var followed: DockWindow?
+    private var windowGeneration: UInt64 = 0
     private var repositioning = false
     private var saveFrame:DispatchWorkItem?
     private var motionTimer:Timer?
@@ -29,7 +31,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var primaryDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
     private var pidURL: URL { board.relay.home.appendingPathComponent("board.pid") }
     private var versionURL: URL { board.relay.home.appendingPathComponent("board.version") }
-    init(_ relay:Relay) { board = Board(relay); super.init() }
+    init(_ relay:Relay, events:DockObserving = DockWindowEvents()) {
+        board = Board(relay); windowEvents = events; super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let button = bar.button else { NSApp.terminate(nil); return }
@@ -54,10 +58,13 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.delegate = self
         board.onLayout = { [weak self] reset in self?.layout(reset:reset) }
         board.onMeasure = { [weak self] page,size in
-            DispatchQueue.main.async { self?.fit(page,size) }
+            guard let stamp = self?.windowGeneration else { return }
+            DispatchQueue.main.async {
+                guard let self, self.windowGeneration == stamp else { return }
+                self.fit(page,size)
+            }
         }
         board.hide = { [weak self] in self?.hide() }
-        windowEvents.changed = { [weak self] in self?.tick() }
         board.checkLogin()
         observe(SIGUSR1) { [weak self] in self?.reveal() }
         observe(SIGTERM) { NSApp.terminate(nil) }
@@ -68,7 +75,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         nc.addObserver(self,selector:#selector(woke),name:NSWorkspace.didWakeNotification,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(screens),name:NSApplication.didChangeScreenParametersNotification,object:nil)
         ticking = Timer.scheduledTimer(withTimeInterval:1,repeats:true) { [weak self] _ in self?.tick() }
-        ticking?.tolerance = 0.18
+        ticking?.tolerance = 0.1
         if !session { present() }
     }
     private func observe(_ sig:Int32,_ call:@escaping ()->Void) {
@@ -77,7 +84,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         source.setEventHandler(handler:call); source.resume(); sources.append(source)
     }
     func applicationWillTerminate(_ notification: Notification) {
-        ticking?.invalidate(); saveFrame?.cancel(); windowEvents.stop(); stopMotion()
+        ticking?.invalidate(); saveFrame?.cancel(); stopFollowing()
         if !board.prefs.dock && board.prefs.remember && board.prefs.frame != nil { board.persist() }
         try? FileManager.default.removeItem(at:pidURL)
         try? FileManager.default.removeItem(at:versionURL)
@@ -86,11 +93,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldHandleReopen(_ sender:NSApplication, hasVisibleWindows:Bool) -> Bool { reveal(); return true }
 
     @objc private func switched() {
-        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier != "com.openai.codex" {
-            board.invalidate()
-            windowEvents.stop(); stopMotion()
-            if board.placement.isAttached { panel.orderOut(nil) }
-        }
+        board.invalidate()
+        stopFollowing()
+        if board.placement.isAttached { panel.orderOut(nil) }
         if showing { tick() }
     }
     @objc private func woke() {
@@ -132,7 +137,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func hide() {
         guard !board.installing && !board.saving else { return }
         board.invalidate()
-        showing = false; windowEvents.stop(); stopMotion(); panel.orderOut(nil)
+        showing = false; stopFollowing(); panel.orderOut(nil)
         bar.button?.toolTip = panel.title
     }
     @objc private func update() { reveal(); board.open(.update) }
@@ -169,6 +174,34 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         motionTimer?.invalidate()
         motionTimer = nil; anchor = nil; lastMovement = nil
     }
+    private func stopFollowing() {
+        windowGeneration &+= 1
+        followed = nil
+        windowEvents.stop()
+        stopMotion()
+        measured.removeAll()
+    }
+    private func follow(_ header:JSON?) {
+        guard board.wantsDock || board.page == .main else { stopFollowing(); return }
+        let next = DockWindow(header)
+        if next != followed {
+            stopFollowing()
+            followed = next
+            board.invalidate()
+        }
+        let stamp = windowGeneration
+        windowEvents.changed = { [weak self] focus in
+            guard let self, self.showing, self.windowGeneration == stamp else { return }
+            if focus {
+                self.board.invalidate()
+                self.stopMotion()
+            }
+            // A movement can be the first notification after Cmd-`. Always
+            // resample the focused window, never position from event bounds.
+            if focus || self.board.wantsDock { self.tick() }
+        }
+        windowEvents.follow(next)
+    }
     private func followMovement() -> Bool {
         guard showing && board.wantsDock && board.placement.isAttached,
               primaryDown(), var h = anchor, let rect = ChatTarget.movingFrame(matching:h)
@@ -193,6 +226,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard showing && (board.wantsDock || board.page == .main) else { return }
         if board.wantsDock && followMovement() { return }
         let header = board.readTarget(measureDock:board.wantsDock)
+        follow(header)
         if board.page == .main { board.inspect(header) }
         if board.wantsDock { position(header,reset:false,reveal:false) }
         if panel.isVisible && board.page == .main { board.refresh(force:false) }
@@ -200,6 +234,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func layout(reset:Bool, reveal:Bool = true) {
         guard showing else { return }
         let header = board.wantsDock || board.page == .main ? board.readTarget(measureDock:board.wantsDock) : nil
+        follow(header)
         if board.page == .main { board.inspect(header) }
         position(header,reset:reset,reveal:reveal)
     }
@@ -210,6 +245,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
               size.height.isFinite, size.height>0, !board.placement.isHidden else { return }
         if board.placement.isAttached, let anchor {
             guard measured[page] != size else {return}
+            // Focus can change before the next AX notification. A preference
+            // callback must not pull the panel back to the previous window.
+            guard ChatTarget.movingFrame(matching:anchor) != nil else { tick(); return }
             measured[page] = size
             position(anchor,reset:false,reveal:false)
         } else if page != .main {
@@ -235,9 +273,6 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
             anchor = header
             if motionTimer == nil { startMotionTimer() }
         } else { stopMotion() }
-        if board.wantsDock, let pid = header?["pid"] as? Int {
-            windowEvents.follow(pid:pid_t(pid), key:header?.string("hwnd") ?? "")
-        } else { windowEvents.stop() }
         switch next {
         case .hidden:
             if panel.isVisible { panel.orderOut(nil) }

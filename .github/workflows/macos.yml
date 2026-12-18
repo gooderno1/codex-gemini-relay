@@ -20,6 +20,8 @@ jobs:
       - run: npm test
       - name: Verify the Mac chat header and Swift to Node switch handshake
         run: node scripts/verify-mac-chat.mjs
+      - name: Follow simulated foreground windows with the native Mac panel
+        run: node scripts/verify-mac-dock.mjs --multi-window
       - name: Install, load the plugin and run the updater in an isolated checkout
         shell: bash
         run: |

@@ -9,7 +9,7 @@ import {hasDeveloperTools} from "../plugins/agy/lib/mac-tools.mjs";
 
 // Exercise the actual Swift placement policy without an Accessibility grant,
 // a signed-in user, a GUI session or an active chat token.
-test("Mac docking retries after reveal, blocked geometry and loss of focus", {
+test("Mac docking tracks the focused window across screens, blocked geometry and loss of focus", {
   skip:process.platform !== "darwin" || !hasDeveloperTools()
 }, t => {
   const dir=mkdtempSync(path.join(tmpdir(),"relay-dock-"));
@@ -44,7 +44,7 @@ precondition(short.width == 188 && short.height == 181 && short.maxY == narrow.m
 precondition(rail.position(in:CGRect(x:0,y:0,width:1440,height:649),
                            contentSize:CGSize(width:188,height:140)) == nil)
 let target:JSON = ["x":CGFloat(30),"y":CGFloat(50),"width":CGFloat(1400),"height":CGFloat(850),
-                   "dockRail":rail,"pid":99,"canDock":true,"macWindowCount":1]
+                   "dockRail":rail,"pid":99,"hwnd":"first","macFocusID":"A","canDock":true,"macWindowCount":1]
 var state = Docking.independent
 @discardableResult
 func sample(_ header:JSON?, reveal:Bool = false, trusted:Bool = true, dock:Bool = true) -> Docking {
@@ -80,7 +80,23 @@ let small = frame(sample(moved))
 precondition(small.width == 188 && small.maxX == resized.maxX && small.maxY == 75+693-382)
 moved["x"] = CGFloat(-1540); moved["y"] = CGFloat(110)
 precondition(secondary.contains(frame(sample(moved))))
-for unsupported in [["canDock":false],["macWindowCount":2],["width":CGFloat(830)],
+var a = target, b = moved
+a["macWindowCount"] = 2
+b["macWindowCount"] = 2
+b["macFocusID"] = "B"
+// Distinct focused AX objects can share the same CFHash and title.
+precondition(DockWindow(a) != DockWindow(b))
+precondition(frame(sample(a)) == first)
+let second = frame(sample(b))
+precondition(secondary.contains(second) && second.width == 188)
+var blockedB = b
+blockedB["canDock"] = false
+blockedB["dockBlocker"] = "focus"
+precondition(sample(blockedB).isHidden && state.hint.contains("预览"))
+precondition(frame(sample(b)) == second)
+precondition(frame(sample(a)) == first)
+precondition(frame(sample(target)) == first)
+for unsupported in [["canDock":false],["macWindowCount":0],["pid":0],["hwnd":""],["width":CGFloat(830)],
                     ["height":CGFloat(470)],["x":CGFloat(1800)]] as [JSON] {
     let blocked = target.merging(unsupported) { _, new in new }
     precondition(sample(blocked).isHidden && !state.hint.isEmpty)

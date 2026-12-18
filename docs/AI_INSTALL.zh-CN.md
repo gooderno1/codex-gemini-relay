@@ -2,7 +2,7 @@
 
 简体中文 · [English](AI_INSTALL.md)
 
-在 macOS 或 Windows 上安装 `1.1.2` 时，助手可以检查环境、注册本地插件市场、安装插件并复查安装结果。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
+在 macOS 或 Windows 上安装 `1.1.3` 时，助手可以检查环境、注册本地插件市场、安装插件并复查安装结果。你负责登录个人订阅，并在 Codex 桌面端审阅 Hooks。
 
 使用 Kiro 时以 `relay_status` 的 `refresh:true` 核对客户端、登录、模型和 `hooks.kiroReady`。在一次性聊天中用 `/kiro` 开启，收到普通消息的 Kiro 回执后才算持续接待通过。agy 与 Kiro CLI 至少安装一个。Crew 另需 Windows 和 Kiro CLI。
 
@@ -23,7 +23,7 @@ git clone https://github.com/gooderno1/codex-gemini-relay.git
 cd codex-gemini-relay
 ```
 
-确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `1.1.2`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
+确认 `package.json` 的名称为 `codex-gemini-relay`，版本为 `1.1.3`，并查看 `scripts/install.mjs`。选一个可以长期保留的位置，Codex 会把这个目录登记为本地市场来源。
 
 ## 检查、安装和复查
 
@@ -40,7 +40,7 @@ Windows 安装器从仓库将 x64 原生程序复制到当前用户的运行目�
 
 ### macOS 看板与后台服务
 
-- 主插件的 `version` 应为 `1.1.2`，独立 Hooks 的 `hookVersion` 应为 `1.1.0`。已安装 1.1.0 版 Hooks 时，更新主插件会保留该组件和已有审阅结果。检查目标项目的三项 Hook，仅对待确认项提示用户审阅。
+- 主插件的 `version` 应为 `1.1.3`，独立 Hooks 的 `hookVersion` 应为 `1.1.0`。已安装 1.1.0 版 Hooks 时，更新主插件会保留该组件和已有审阅结果。检查目标项目的三项 Hook，仅对待确认项提示用户审阅。
 - 本机看板需要 macOS 13 及以上版本、Apple 命令行工具或 Xcode。安装器先编译看板和当前版本的文件助手，验证成功后才换入应用。后台服务沿用 Node，`configure-mac-worker` 为正在运行的连接保留相应版本的资源。
 - 安装后复查 `mac-board`。状态为 `ready` 表示本地组件已准备好。宿主下次加载插件时才会自动启动看板。可运行 `node scripts/install-mac.mjs status` 分别查看磁盘版本 `version`、进程版本 `loadedVersion`、`running` 与登录项 `login`。手动 `start` 可打开已有看板，`restart` 可加载新版本，`stop` 暂停本次宿主会话内的自动启动。保留原安装目录。
 - 只有看板识别聊天和吸附窗口需要辅助功能权限。由用户在系统设置中为 Codex Gemini Relay 授权。保留一个前台 Codex 窗口，窗口、聊天或草稿与本地记录唯一匹配时才能切换接待。无法确认或多窗口时，在原聊天用 `/agy` 或 `/agyoff`。未授权也可以查看额度和更新。

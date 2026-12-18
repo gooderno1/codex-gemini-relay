@@ -178,7 +178,7 @@ internal sealed class TrayHost : ApplicationContext {
     private void Publish() {
         try {
             using(var p=Process.GetCurrentProcess()) File.WriteAllText(Presence,json.Serialize(new {
-                version=Environment.GetEnvironmentVariable("CODEX_AGY_RELEASE")??"1.1.2",
+                version=Environment.GetEnvironmentVariable("CODEX_AGY_RELEASE")??"1.1.3",
                 trayPid=p.Id,mode="tray-only",lifetime=options.resident?"windows-session":"plugin"
             }),new UTF8Encoding(false));
         } catch(IOException) {}

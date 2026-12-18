@@ -154,7 +154,7 @@ test("hook cache coalesces pending work by project, manual refresh wins even if 
   assert.equal(calls,1);
 });
 
-test("Mac foreground identity rejects duplicate windows, title-only matches and stale A-B-A callbacks", async t => {
+test("Mac foreground identity rejects missing and excess routes, title-only matches and stale A-B-A callbacks", async t => {
   const {home,readers} = catalog(t);
   const catalogDb = new DatabaseSync(path.join(home,"state_5.sqlite"));
   catalogDb.prepare("UPDATE threads SET title='不同' WHERE id=?").run(ids[1]);
@@ -218,7 +218,7 @@ test("Mac requires explicit window removal and a newer owner sync before enablin
   };
   await blocked(mac,/未收到/);
   writeFileSync(log,sync(1,1));
-  await blocked({...mac,macWindowCount:2},/只保留一个/);
+  await blocked({...mac,macWindowCount:2},/窗口|切换/);
   await blocked({...mac,title:"其他标题"},/标题或项目/);
   const original=await inspect(mac);
   assert.ok(original.token);
@@ -252,7 +252,89 @@ test("Mac requires explicit window removal and a newer owner sync before enablin
   assert.equal(saved.prepare("SELECT count(*) AS n FROM frontdesk_switches").get().n,1);
 });
 
-test("Mac rapid switching across two same-title projects rejects 100 cross-project clicks and 100 replays", async t => {
+test("Mac focused document distinguishes namesakes only with a unique matching local log entry",async t=>{
+  const {home,readers}=catalog(t);
+  const mac={macOS:true,macWindowCount:2,pid:51,started:100,epoch:1,titleButton:true,
+    project:path.basename(home),title:"同名",canDock:true};
+  const windows=ids.map((id,i)=>({...mac,hwnd:"native-"+i,macFocusID:"focus-"+i,macDocumentRoute:"/local/"+id}));
+  const routes=ids.map((id,i)=>({id,window:String(17+i),time:501+i}));
+  let entries=routes, confirm=()=>true;
+  const readRoutes=()=>entries.map(row=>row.id);
+  readRoutes.entries=()=>entries;
+  const inspect=cardModes({home,readRoutes,confirm:async()=>confirm(),checkHooks:async()=>({status:"ready"})});
+  const db=registry(true), root=await rootKey(home);
+  readers.push(inspect,db);
+  const [left,right]=windows;
+  async function reject(h) {
+    const mode=await inspect(h);
+    assert.ok(!mode.available && !mode.token && !inspect.binding());
+  }
+  await reject({...mac,hwnd:left.hwnd});
+  for (const change of [{title:"其他标题"},{project:"其他项目"},{documentRoute:left.macDocumentRoute},
+    {macWindowCount:0},{macWindowCount:-1},{macWindowCount:1.5},{macWindowCount:"2"},{hwnd:""}])
+    await reject({...left,...change});
+  entries=[routes[1]];
+  await reject(left);
+  assert.ok((await inspect(right)).token);
+  entries=[routes[0],{...routes[1],id:ids[0]}];
+  await reject(left);
+  entries=routes;
+  const old=await inspect(left);
+  assert.ok(old.token && old.canDock && !old.active);
+  assert.equal(inspect.binding().id,ids[0]);
+  assert.ok((await inspect(right,old.token,"fullExecution")).stale);
+  assert.equal(inspect.binding().id,ids[1]);
+  for (const change of [{hwnd:"recreated"},{macFocusID:"focus-after-return"},{macWindowCount:3}]) {
+    const before=await inspect(left);
+    assert.ok((await inspect({...left,...change},before.token,"fullExecution")).stale);
+  }
+  for (const changed of [()=>false,()=>{entries=[routes[0],{...routes[1],id:ids[0]}];return true;},
+    ()=>{entries=[{...routes[0],time:503},routes[1]];return true;}]) {
+    entries=routes;
+    confirm=changed;
+    const before=await inspect(left);
+    assert.ok(before.token);
+    assert.ok(!(await inspect(left,before.token,"reception")).available);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM frontdesk_switches").get().n,0);
+  }
+  entries=routes;
+  confirm=()=>true;
+  const fresh=await inspect(right);
+  assert.ok((await inspect(right,fresh.token,"reception")).active);
+  assert.ok(!(await inspect(left)).active);
+  assert.ok(!frontdeskMode(db,root,ids[0]).active && frontdeskMode(db,root,ids[1]).active);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM frontdesk_switches").get().n,1);
+});
+
+test("Mac rejects malformed direct routes instead of falling back to an otherwise unique title",async t=>{
+  const {home,readers}=catalog(t);
+  const db=new DatabaseSync(path.join(home,"state_5.sqlite"));
+  db.prepare("UPDATE threads SET title='其他' WHERE id=?").run(ids[1]);
+  db.close();
+  const mac={macOS:true,macWindowCount:2,pid:51,started:100,epoch:1,titleButton:true,
+    project:path.basename(home),title:"同名",hwnd:"left"};
+  const rows=ids.map((id,i)=>({id,window:String(4+i),time:501+i}));
+  let entries=rows;
+  const readRoutes=()=>entries.map(row=>row.id);
+  readRoutes.entries=()=>entries;
+  const inspect=cardModes({home,readRoutes,confirm:async()=>true,checkHooks:async()=>({status:"ready"})});
+  readers.push(inspect);
+  const fallback=await inspect(mac);
+  assert.ok(fallback.token);
+  const good="/local/"+ids[0];
+  assert.ok((await inspect({...mac,macDocumentRoute:good},fallback.token,"reception")).stale);
+  for (const macDocumentRoute of [good+"?hostId=local",good+"?hostId=remote",good+"#extra","app://-"+good,
+    "/settings/.."+good,good+"/",good+"\n","/local/client-new-thread:"+ids[0],"/local/"+ids[1],42,{}]) {
+    const mode=await inspect({...mac,macDocumentRoute});
+    assert.ok(!mode.token && !mode.available,JSON.stringify(macDocumentRoute));
+  }
+  for (const ambiguous of [[rows[0]],[rows[0],{...rows[1],id:ids[0]}],[...rows,{...rows[1],window:"6"}]]) {
+    entries=ambiguous;
+    assert.ok(!(await inspect(mac)).token);
+  }
+});
+
+for (const windows of [1,2]) test("Mac "+windows+"-window switching across same-title projects rejects 100 cross-project clicks and 100 replays", async t => {
   const {home,readers} = catalog(t);
   const catalogDb = new DatabaseSync(path.join(home,"state_5.sqlite"));
   const paths = ["甲","乙"].map(name=>path.join(home,name));
@@ -267,17 +349,23 @@ test("Mac rapid switching across two same-title projects rejects 100 cross-proje
   const started = Date.now()-10000;
   const dir = path.join(home,...new Date(started).toISOString().slice(0,10).split("-"));
   mkdirSync(dir,{recursive:true});
-  const mac = {macOS:true,macWindowCount:1,hwnd:"main",pid:317,started,title:"同名",titleButton:true};
-  function select(i,epoch) {
+  const mac = {macOS:true,macWindowCount:windows,pid:317,started,title:"同名",titleButton:true};
+  function sync(i,epoch,window) {
     const stamp = new Date(started+epoch).toISOString();
     appendFileSync(path.join(dir,"desktop-317-t0-test.log"),
-      stamp+" info IAB_LIFECYCLE received browser sidebar owner sync ownerRoutePath=/local/"+ids[i]+" windowId=1\n");
-    return {...mac,project:path.basename(paths[i]),epoch};
+      stamp+" info IAB_LIFECYCLE received browser sidebar owner sync ownerRoutePath=/local/"+ids[i]+" windowId="+window+"\n");
+  }
+  // Changing focus alone need not emit a navigation. The newest route belongs
+  // to window 52 throughout, and AX handles never equal Electron window IDs.
+  if (windows===2) {sync(0,1,51);sync(1,2,52);}
+  function select(i,epoch) {
+    if (windows===1) sync(i,epoch,51);
+    return {...mac,hwnd:windows===1 ? "main":"native-"+i,project:path.basename(paths[i]),epoch};
   }
   // Each native-data.mjs request starts a new worker. Resume only the private
   // binding from its predecessor, with a fresh log reader and catalog lookup.
   async function request(header,prior,control) {
-    const inspect = cardModes({home,prior,readRoutes:routeReader(home),confirm:async()=>true,
+    const inspect = cardModes({home,prior,readRoutes:macBoardRoutes(home),confirm:async()=>true,
       checkHooks:async()=>({status:"ready"})});
     try {
       const mode = await inspect(header,prior?.token,control);
@@ -295,6 +383,8 @@ test("Mac rapid switching across two same-title projects rejects 100 cross-proje
     assert.deepEqual(snapshot(),before);
     const fresh = await request(header);
     assert.equal(fresh.prior.root,roots[next]);
+    assert.equal(fresh.prior.id,ids[next]);
+    assert.equal(fresh.prior.routeWindow,String(51+(windows===1 ? 0:next)));
     const changed = await request(header,fresh.prior,control);
     const after = snapshot();
     assert.ok(changed.mode.available && !changed.mode.stale);

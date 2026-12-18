@@ -2,24 +2,38 @@ import AppKit
 import Darwin
 
 #if !LIVE_DOCK
-// Only the host and mouse input are simulated. The production Desktop,
-// Dashboard, preference storage, run loop and floating NSPanel run unchanged.
+// The host, AX notifications and mouse input are simulated. No observer is
+// registered against another app or the runner's actual foreground window.
+final class HostEvents: DockObserving {
+    var changed: (Bool) -> Void = { _ in }
+    private(set) var active: DockWindow?
+    private(set) var stops = 0
+    func follow(_ window: DockWindow?) { active = window }
+    func stop() { active = nil; stops += 1 }
+}
+
 struct ChatTarget {
     static var isTrusted = true
     static func hostRunning() -> Bool { true }
     static var sample: JSON?
     static var host: NSWindow?
+    static var reads = 0
     static func current(measureDock:Bool = false, onFailure:(String)->Void = { _ in }) -> JSON? {
+        reads += 1
         if sample == nil { onFailure("未读到 Codex 界面") }
         return sample
     }
-    static func movingFrame(matching header: JSON) -> CGRect? { host?.frame }
-    static func updateHeader(bottom:CGFloat = 198, width:CGFloat = 300) {
+    static func movingFrame(matching header: JSON) -> CGRect? {
+        guard DockWindow(header) == DockWindow(sample) else { return nil }
+        return host?.frame
+    }
+    static func updateHeader(bottom:CGFloat = 198, width:CGFloat = 300, focus:String = "A", count:Int = 1) {
         guard let r = host?.frame else { sample = nil; return }
         let rail = DockRail(card:CGRect(x:r.width-width-8,y:54,width:width,height:bottom-54),
                             window:CGRect(origin:.zero,size:r.size))!
         sample = ["dockRail":rail,"x":r.minX, "y":r.minY, "width":r.width, "height":r.height,
-                  "canDock":true, "macWindowCount":1]
+                  "pid":42,"hwnd":"shared-hash","macFocusID":focus,"title":"Sample",
+                  "canDock":true, "macWindowCount":count]
     }
 }
 #endif
@@ -66,18 +80,24 @@ struct VerifyDock {
         guard let relay = Relay(), relay.node.path == "/usr/bin/true",
               let screen = NSScreen.main?.visibleFrame, screen.width >= 720, screen.height >= 540
         else { require(false,"Use verify-mac-dock.mjs in a Mac desktop session."); return }
-        let base = NSRect(x:screen.maxX-1250,y:screen.maxY-640,width:1200,height:620)
+        let multi = CommandLine.arguments.contains("--multi-window")
+        let w:CGFloat = multi ? min(screen.width-50,1100) : 1200
+        let h:CGFloat = multi ? min(screen.height-34,620) : 620
+        let base = NSRect(x:screen.maxX-w-(multi ? 10 : 50),y:screen.maxY-h-20,width:w,height:h)
         let host = NSWindow(contentRect:base,styleMask:.borderless,backing:.buffered,defer:false)
-        let desktop = Desktop(relay), panel = desktop.panel, board = desktop.board
+        let events = HostEvents()
+        let desktop = Desktop(relay,events:events), panel = desktop.panel, board = desktop.board
         var dragging = false
         desktop.primaryDown = { dragging }
         panel.alphaValue = 0
         panel.ignoresMouseEvents = true
         board.prefs.dock = true
         desktop.applicationDidFinishLaunching(Notification(name:NSApplication.didFinishLaunchingNotification))
+        desktop.bar.isVisible = false
         defer { desktop.applicationWillTerminate(Notification(name:NSApplication.willTerminateNotification)) }
         func check(_ step:String, bottom:CGFloat = 198) {
-            let h = host.frame, b = panel.frame
+            guard let h = ChatTarget.host?.frame else { require(false,"no simulated host"); return }
+            let b = panel.frame
             require(board.placement.isAttached && panel.isVisible && !panel.styleMask.contains(.resizable)
                 && abs(h.maxX-b.maxX-8)<1 && abs(h.maxY-b.maxY-bottom-12)<1
                 && b.height >= 140 && b.minY >= h.minY+7.5,step)
@@ -114,6 +134,78 @@ struct VerifyDock {
             scroll.reflectScrolledClipView(scroll.contentView)
         }
         require(panel.isVisible && board.placement.hint == "未读到 Codex 界面","initial wait")
+        if multi {
+            // These off-stage NSWindows share a PID, title and hash. Select a
+            // rail that fits the runner's screen, without changing its display.
+            board.groups = [QuotaGroup(["name":"Sample","rows":(1...8).map { ["label":"Window \($0)"] }])]
+            let other = NSWindow(contentRect:base.offsetBy(dx:-32,dy:-10),
+                                 styleMask:.borderless,backing:.buffered,defer:false)
+            let railWidth:CGFloat = min(300,w-548)
+            require(railWidth >= 188,"the multi-window fixture needs a visible frame at least 786 points wide")
+            func activate(_ window:NSWindow, _ focus:String, bottom:CGFloat) {
+                ChatTarget.host = window
+                ChatTarget.updateHeader(bottom:bottom,width:railWidth,focus:focus,count:2)
+                events.changed(true)
+                require(events.active?.focus == focus,"subscription must track " + focus)
+                check("immediate focus " + focus,bottom:bottom)
+            }
+            activate(host,"A",bottom:100)
+            settle()
+            let oldEvent = events.changed
+            let before = events.stops
+            board.onMeasure(.main,CGSize(width:panel.frame.width,height:141))
+            board.mode = ["available":true,"token":"old"]
+            dragging = true
+            activate(other,"B",bottom:136)
+            require(events.stops > before && !board.canChange,"discard previous binding and subscription")
+            let oldB = events.changed
+            let reads = ChatTarget.reads
+            host.setFrame(base.offsetBy(dx:-8,dy:-10),display:false)
+            oldEvent(false)
+            oldEvent(true)
+            require(ChatTarget.reads == reads,"ignore queued notifications from first host")
+            dragging = false
+            settle()
+            check("old movement and measurement ignored",bottom:136)
+            require(panel.frame.height > 142,"ignore old short content on same-width switch")
+
+            ChatTarget.sample?["canDock"] = false
+            ChatTarget.sample?["dockBlocker"] = "sidebar"
+            events.changed(false)
+            require(!panel.isVisible && board.placement.isHidden,"yield to second window sidebar")
+            activate(host,"A2",bottom:100)
+            board.mode = ["available":true,"token":"fresh"]
+            oldB(true)
+            oldEvent(true)
+            require(board.canChange,"stale A and B callbacks cannot invalidate the new A")
+            board.mode = [:]
+            ChatTarget.sample = nil
+            events.changed(true)
+            require(!panel.isVisible && board.placement.isHidden,"yield to obscuring sheet")
+            activate(other,"B2",bottom:136)
+            board.open(.help)
+            activate(host,"A3",bottom:100)
+            settle()
+            check("follow focus on help page",bottom:100)
+            require(board.page == .help,"retain page across focus change")
+            board.open(.main)
+            board.setDisplay(false)
+            let standalone = panel.frame
+            board.mode = ["available":true,"token":"stale"]
+            ChatTarget.host = other
+            ChatTarget.updateHeader(bottom:136,width:railWidth,focus:"B3",count:2)
+            events.changed(true)
+            require(events.active?.focus == "B3" && !board.canChange && panel.frame == standalone,
+                    "independent board should recheck without moving")
+            board.setDisplay(true)
+            check("dock again on current host",bottom:136)
+            let last = events.changed
+            desktop.hide()
+            last(true)
+            require(!panel.isVisible && events.active == nil,"late events must respect explicit hide")
+            print("PASS: native NSPanel, simulated focus A/B/A, stale callbacks, occlusion, help and independent mode")
+            return
+        }
         ChatTarget.host = host
         ChatTarget.updateHeader()
         desktop.tick()
