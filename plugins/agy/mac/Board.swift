@@ -12,6 +12,7 @@ struct Preferences: Codable {
 final class Board: ObservableObject {
     enum Page { case main, settings, help, update }
     let relay: Relay
+    private let readWindow: (Bool, (String) -> Void) -> JSON?
     @Published var prefs: Preferences
     @Published var draft = Preferences()
     @Published var startup = false
@@ -50,8 +51,9 @@ final class Board: ObservableObject {
     var canChange: Bool {
         mode.flag("available") && !mode.flag("readOnly") && !mode.string("token").isEmpty && !changing
     }
-    init(_ relay:Relay) {
+    init(_ relay:Relay, readWindow: @escaping (Bool, (String) -> Void) -> JSON? = ChatTarget.current) {
         self.relay = relay
+        self.readWindow = readWindow
         let url = relay.home.appendingPathComponent("preferences.json")
         self.prefs = (try? JSONDecoder().decode(Preferences.self,from:Data(contentsOf:url))) ?? Preferences()
     }
@@ -159,10 +161,10 @@ final class Board: ObservableObject {
         }
         relay.run(.chat, request, confirm:{ [weak self] in
             guard let self else { return false }
-            return writing && self.epoch == stamp && Self.identity(ChatTarget.current()) == identity
+            return writing && self.epoch == stamp && Self.identity(self.readTarget()) == identity
         }) { result in
             self.inspecting = false; self.changing = false
-            guard self.epoch == stamp, Self.identity(ChatTarget.current()) == identity else {
+            guard self.epoch == stamp, Self.identity(self.readTarget()) == identity else {
                 self.invalidate()
                 if writing { self.notice = "目标已切换，请返回原聊天核对结果。" }
                 return
@@ -180,7 +182,7 @@ final class Board: ObservableObject {
     }
     func readTarget(measureDock:Bool = false) -> JSON? {
         var issue = ""
-        let header = ChatTarget.current(measureDock:measureDock) { issue = $0 }
+        let header = readWindow(measureDock) { issue = $0 }
         if targetIssue != issue { targetIssue = issue }
         return header
     }

@@ -61,7 +61,9 @@ The `agy-hooks` package includes its own reviewed dependency snapshot. Its entry
 
 ## macOS
 
-Run `node scripts/verify-mac-chat.mjs` for the isolated Swift-to-Node protocol, draft, screen-coordinate and quota checks. The [1.0.0 verification report](VERIFICATION-MACOS-1.0.0.md) separates device tests from fixtures.
+Run `node scripts/verify-mac-chat.mjs` for synthetic Accessibility trees, the board's refresh and reception actions, the Swift-to-Node protocol, draft, screen-coordinate and quota checks. The test reads back the switch history in an isolated database. The [1.0.0 verification report](VERIFICATION-MACOS-1.0.0.md) separates device tests from fixtures.
+
+On a Mac with Accessibility enabled for the installed board, use two disposable local chats in one window. Check that the board recognizes a chat previously enabled via `/agy`. In the other chat select agy on the board, verify a new ordinary message is handled, then select Codex. Switch back and confirm the first chat still shows agy. Repeat with the board in standalone mode and no right-hand card. Confirm that a second window blocks the switch and that closing it and navigating again restores the correct selection.
 
 The v0.9.1 Apple Silicon acceptance record covers installation, a real release upgrade, native reminder buttons and both providers’ quota windows. With personal subscriptions and reviewed hooks, the installed relay handled unprefixed messages, a file handoff, verbatim review and exit in disposable Codex chats. [Mac acceptance record](VERIFICATION-MACOS-0.9.1.md)
 

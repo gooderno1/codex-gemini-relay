@@ -47,11 +47,7 @@ struct ChatTarget {
         var bounds: CGRect? { ChatTarget.frame(node) }
         var descendants: [NativeElement] { ChatTarget.children(node).map { NativeElement(node: $0) } }
         var pressed: Bool { (ChatTarget.attribute(node, kAXValueAttribute) as? NSNumber)?.boolValue == true }
-        var conversationTitle: Bool {
-            let classes = ChatTarget.attribute(node, "AXDOMClassList") as? [String] ?? []
-            return classes.contains("text-conversation-title") &&
-                (classes.contains("conversation-header-control") || classes.contains("px-conversation-title-inline"))
-        }
+        var classes: [String] { ChatTarget.attribute(node, "AXDOMClassList") as? [String] ?? [] }
     }
 
     // A trusted reader may initially see just the native Electron shell.
@@ -148,7 +144,7 @@ struct ChatTarget {
         let key = String(CFHash(window))
         let rect = appKitFrame(latest, primaryHeight: CGDisplayBounds(CGMainDisplayID()).height)
         let blocker: String
-        if header.remaining <= 0 || mainFrame == nil { blocker = "layout" }
+        if mainFrame == nil { blocker = "layout" }
         else if !header.tabsClosed { blocker = "sidebar" }
         else if let main = mainFrame, main.width < 760 || main.height < latest.height * 0.7 { blocker = "content" }
         else if let main = mainFrame, abs(main.maxX-latest.maxX) > 8 { blocker = "edge" }

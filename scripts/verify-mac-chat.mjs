@@ -75,13 +75,13 @@ var header = input.object("header")
 struct Element: HeaderElement {
     let role: String, subrole: String, title: String, label: String, value: String
     let descendants: [Element]
-    let conversationTitle: Bool
+    let classes: [String]
     var bounds: CGRect? { nil }
     var pressed: Bool { false }
     init(_ role:String, subrole:String = "", title:String = "", label:String = "", value:String = "",
-         marked:Bool = false, children:[Element] = []) {
+         classes:[String] = [], children:[Element] = []) {
         self.role = role; self.subrole = subrole; self.title = title; self.label = label
-        self.value = value; self.conversationTitle = marked; self.descendants = children
+        self.value = value; self.classes = classes; self.descendants = children
     }
     func string(_ key:String) -> String {
         switch key {
@@ -110,14 +110,24 @@ check(scan([sidebar,main]).chatTitle == nil, "ignore sidebar and transcript")
 check(scan([banner,main,Element("AXSheet")]).chatTitle == nil, "sheet")
 check(scan([banner,main],"Another").chatTitle == nil, "mismatched title")
 check(scan([banner,classic,main]).chatTitle == nil, "two chat toolbars")
+check(scan([banner,main,main]).chatTitle == nil, "two chat areas")
+let truncated = scan([banner,main] + Array(repeating:Element("AXGroup"),count:180) + [Element("AXSheet")])
+check(truncated.chatTitle == nil && !truncated.draft, "incomplete scan")
 check(scan([main],"New chat").draft, "new draft")
 let wrapped = Element("AXButton",children:[Element("AXStaticText",title:name)])
 let alternate = Element("AXToolbar",title:"聊天工具列",children:[
     wrapped, Element("AXImage",title:"專案：Example"), Element("AXButton",title:"顯示分頁")])
-let result = scan([sidebar,alternate,main],name + " — Codex")
+let result = scan([sidebar,alternate,main])
 check(result.chatTitle == name && result.project == "Example" && result.tabsClosed, "alternate chrome")
-let inline = Element("AXGroup",subrole:"AXLandmarkBanner",children:[Element("AXButton",title:name,marked:true)])
+let back = Element("AXButton",title:"Back to Example",classes:["text-conversation-title","px-conversation-title-inline","text-secondary"])
+let menu = Element("AXPopUpButton",label:"Project: Example",classes:["conversation-header-control","text-conversation-title"],
+                   children:[Element("AXStaticText",value:name)])
+let inline = Element("AXGroup",subrole:"AXLandmarkBanner",children:[back,menu])
 check(scan([inline,main],"Codex").chatTitle == name, "marked title with generic window")
+check(scan([inline,main],"Codex").project == "Example", "project description is not a title")
+check(scan([banner,main],name + " — Codex").chatTitle == nil, "no prefix matches")
+let prefixed = Element("AXToolbar",title:"Chat toolbar",children:[Element("AXButton",title:"项目：需求")])
+check(scan([prefixed,main],"项目：需求").chatTitle == "项目：需求", "title beginning with a project label")
 check(scan([inline,main],"Different").chatTitle == nil, "conflicting window")
 check(scan([Element("AXToolbar",title:"Chat toolbar",children:[Element("AXButton",title:name)])]).chatTitle == name,
       "title attributes without banner")
@@ -163,6 +173,34 @@ check(replay.flag("stale") && !replay.flag("fullExecution"), "replayed click")
 let full = request(header,accepted.object("prior"),"fullExecution",allow:true).object("mode")
 check(full.flag("active") && full.flag("fullExecution"), "full execution")
 
+// Exercise the same Board actions as the segmented picker. Only the focused
+// window is simulated. Re-read it on confirmation and after the RPC returns.
+var foreground: JSON?
+let board = Board(relay) { _, failed in
+    if foreground == nil { failed(shell.issue) }
+    return foreground
+}
+func waitForBoard(_ ready: () -> Bool, _ detail: String) {
+    let deadline = Date().addingTimeInterval(10)
+    while !ready() && Date() < deadline { RunLoop.main.run(until:Date().addingTimeInterval(0.01)) }
+    check(ready(),detail)
+}
+board.action("refreshHooks")
+check(!board.canChange && board.targetIssue == shell.issue, "missing accessibility tree")
+foreground = header
+board.action("refreshHooks")
+waitForBoard({ board.canChange }, "board recovered")
+check(board.targetIssue.isEmpty && board.mode.flag("active"), "existing agy selection")
+board.action("reception")
+waitForBoard({ board.canChange && !board.mode.flag("active") }, "picker returned to Codex")
+board.action("reception")
+waitForBoard({ board.canChange && board.mode.flag("active") }, "picker enabled agy")
+check(!board.mode.flag("fullExecution"), "picker defaults to delegated execution")
+board.action("fullExecution")
+foreground = nil
+waitForBoard({ !board.changing }, "lost window during write")
+check(!board.canChange && board.mode.isEmpty, "drop stale picker")
+
 var draft = header
 draft["epoch"] = 2
 draft["titleButton"] = false
@@ -196,7 +234,8 @@ for (x,y,expectedY) in [(-1770.0,100.0,180.0),(1550.0,400.0,-120.0),(90.0,-1000.
 print("verified")
 `);
   execFileSync("/usr/bin/xcrun",["swiftc","-warnings-as-errors","plugins/agy/mac/Relay.swift",
-    "plugins/agy/mac/ChatHeader.swift","plugins/agy/mac/ChatTarget.swift","plugins/agy/mac/Docking.swift",main,"-o",binary],{cwd:root,timeout:180000});
+    "plugins/agy/mac/ChatHeader.swift","plugins/agy/mac/ChatTarget.swift","plugins/agy/mac/Board.swift",
+    "plugins/agy/mac/Docking.swift",main,"-o",binary],{cwd:root,timeout:180000});
   // Use an allowlist. In particular, do not inherit user state, NODE_OPTIONS,
   // model credentials, plugin paths, or an existing session ID.
   const env = {
@@ -210,14 +249,14 @@ print("verified")
   try {
     const changes = saved.prepare("SELECT root,thread,active,full_execution FROM frontdesk_switches ORDER BY rowid").all();
     assert.deepEqual(changes.map(r=>[r.root,r.thread,r.active,r.full_execution]),
-      [[project,thread,1,0],[project,thread,1,1]]);
+      [[project,thread,1,0],[project,thread,1,1],[project,thread,0,0],[project,thread,1,0]]);
     const drafts = saved.prepare("SELECT root,client,active,full_execution FROM frontdesk_drafts").all();
     assert.equal(drafts.length,1);
     assert.equal(drafts[0].root,project);
     assert.ok(input.nextDraft.includes("conversationId="+drafts[0].client+" "));
     assert.deepEqual([drafts[0].active,drafts[0].full_execution],[1,1]);
   } finally { saved.close(); }
-  console.log("Mac relay passed: AX header fixtures, 10 Swift → Node exchanges, denial, acceptance, replay, draft switch, quota and 4 screen offsets.");
+  console.log("Mac relay passed: AX fixtures, Board actions, 14 Swift → Node exchanges, denial, acceptance, replay, draft switch, quota and 4 screen offsets.");
 } finally {
   rmSync(home,{recursive:true,force:true});
 }
