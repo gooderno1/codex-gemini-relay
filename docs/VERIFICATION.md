@@ -63,7 +63,9 @@ The `agy-hooks` package includes its own reviewed dependency snapshot. Its entry
 
 Run `node scripts/verify-mac-chat.mjs` for synthetic Accessibility trees, the board's refresh and reception actions, the Swift-to-Node protocol, draft, screen-coordinate and quota checks. The test reads back the switch history in an isolated database. The [1.0.0 verification report](VERIFICATION-MACOS-1.0.0.md) separates device tests from fixtures.
 
-On a Mac with Accessibility enabled for the installed board, use two disposable local chats in one window. Check that the board recognizes a chat previously enabled via `/agy`. In the other chat select agy on the board, verify a new ordinary message is handled, then select Codex. Switch back and confirm the first chat still shows agy. Repeat with the board in standalone mode and no right-hand card. Confirm that a second window blocks the switch and that closing it and navigating again restores the correct selection.
+Run `node scripts/verify-mac-dock.mjs --multi-window` to exercise the native AppKit panel against simulated focus, movement and obstruction events. Use `node scripts/verify-mac-dock.mjs --live` on an authorized desktop to compare an installed panel with the focused chat card. The live check requires a visible Sources, Changes or Outputs card.
+
+For desktop acceptance, use two disposable local chats in different projects and separate windows. Give them the same title. Enable agy in one chat and leave the other on Codex. Alternate focus without navigating. Check the selection and position at each switch. In the other chat enable agy on the board, verify an ordinary message, then select Codex. Switch back to the first chat and verify its selection stayed on agy. Repeat in standalone mode without a right-hand card. Record any ambiguous cases separately from successful switches.
 
 The v0.9.1 Apple Silicon acceptance record covers installation, a real release upgrade, native reminder buttons and both providers’ quota windows. With personal subscriptions and reviewed hooks, the installed relay handled unprefixed messages, a file handoff, verbatim review and exit in disposable Codex chats. [Mac acceptance record](VERIFICATION-MACOS-0.9.1.md)
 
@@ -75,7 +77,7 @@ For a signed-in desktop check on macOS 13 or later, use Apple Command Line Tools
 
 1. Check that `version` is `1.1.3` and `hookVersion` is `1.1.0`. Open a new Codex window, review the updated hooks and verify all three in the target project. Never edit trust decisions in a test.
 2. Verify the menu bar icon, standalone quotas, refresh and update check without Accessibility access. Compare both providers’ windows with the local URL from `node scripts/quota-panel.mjs`. Keep raw account details and quota readings out of public reports.
-3. With the user's Accessibility grant, keep one Codex window in front. Verify that switching requires a unique local chat or draft and that a second window prevents changes. Test docking with the right panel closed. Switch away or expand a right-side panel to check that the board does not cover it.
+3. With Accessibility enabled, check that the board follows the focused window across displays. Verify that unknown chats and ambiguous drafts have no writable selection. Test docking with the right panel closed. Switch away or expand a right-side panel to check that the board does not cover it.
 4. In a disposable chat, send `/agy` and then an ordinary message requesting a test word. Verify the reply, send `/agyoff` and check that reception is off. Test login startup only when requested. After an upgrade, compare `version` and `loadedVersion` from `node scripts/install-mac.mjs status` before and after restarting the board.
 
 ## Installed plugin and handoff

@@ -71,15 +71,17 @@ function projectReader(home) {
       stamp = next;
     }
   }
-  function annotate(rows) {
+  function annotate(rows, mac = false) {
     refresh();
+    const key = mac ? p => path.normalize(p).normalize("NFC") : normalizeRoot;
     for (const row of rows) {
+      if (row.projectName) { row.projectNames = [row.projectName]; continue; }
       const assigned = assignments[row.id];
       const project = assigned?.projectKind === "local" && projects[assigned.projectId];
       if (project?.name) row.projectNames = [project.name];
       else {
-        const cwd = normalizeRoot(row.cwd);
-        const names = Object.values(projects).filter(p => p?.name && p.rootPaths?.some(root => normalizeRoot(root) === cwd)).map(p => p.name);
+        const cwd = key(row.cwd);
+        const names = Object.values(projects).filter(p => p?.name && p.rootPaths?.some(root => key(root) === cwd)).map(p => p.name);
         if (names.length) row.projectNames = names;
       }
     }
@@ -213,7 +215,7 @@ export function macBoardRoutes(directory = logs) {
 // Use a local document ID when available. Otherwise require a unique match
 // in the catalog and a complete set of window records, never the newest row.
 const macAddress = /^\/local\/(client-new-thread:)?([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i;
-function macRoute(header, readRoutes, id) {
+function macRoute(header, readRoutes, id, catalog) {
   const count = header.macWindowCount;
   const direct = header.macDocumentRoute?.slice(7);
   try {
@@ -225,6 +227,13 @@ function macRoute(header, readRoutes, id) {
       return {label:"多个窗口记录未能区分，请切回目标聊天"};
     if (header.newChat && !direct && count > 1)
       return {label:"未确认当前草稿，首条消息请用 /agy 或 /kiro"};
+    if (!direct && count > 1) {
+      // An unindexed or remote foreground window may have the same title as
+      // a local background chat. A matching count alone is insufficient.
+      const known = catalog.prepare("SELECT 1 FROM threads WHERE id=?");
+      if (entries.some(r => !r.pending && (!r.id || !known.get(r.id))))
+        return {label:"有窗口尚未确认本地聊天，请在目标聊天内操作"};
+    }
     const rows = header.newChat
       ? entries.filter(r => r.pending && r.client && (!direct || r.client === direct))
       : entries.filter(r => r.id === id && (!direct || r.id === direct));
@@ -263,8 +272,40 @@ export function cardModes({readRoutes = process.platform === "darwin" ? macBoard
   home = process.env.CODEX_HOME || path.join(homedir(),".codex")} = {}) {
   const indexFile = path.join(home,"session_index.jsonl");
   const {annotate,primaryRoot} = projectReader(home);
-  let catalog, current=prior, indexStamp, parentColumn;
+  let catalog, current=prior, indexStamp, columns, projectTable;
   const names = new Map(), byTitle = new Map();
+  function matchingChats(header,direct) {
+    const info = statSync(indexFile,{throwIfNoEntry:false});
+    const stamp = info ? info.size+"/"+info.mtimeMs : "missing";
+    if (indexStamp !== stamp) {
+      const records = info ? readFileSync(indexFile,"utf8").trimEnd().split("\n").filter(Boolean).map(line => JSON.parse(line)) : [];
+      names.clear();
+      for (const r of records) if (r.id && typeof r.thread_name === "string") names.set(r.id,r.thread_name);
+      byTitle.clear();
+      for (const [id,title] of names) {
+        if (!byTitle.has(title)) byTitle.set(title,[]);
+        byTitle.get(title).push(id);
+      }
+      indexStamp = stamp;
+    }
+    const named = byTitle.get(header.title) ?? [];
+    columns ??= new Set(catalog.prepare("PRAGMA table_info(threads)").all().map(row=>row.name));
+    const parent = columns.has("attached_thread_parent_id") ? "attached_thread_parent_id" : "NULL";
+    const mac = header.macOS === true;
+    const hasName = mac && columns.has("name");
+    const display = hasName ? "COALESCE(NULLIF(name,''),title)" : "title";
+    const where = direct ? "id=?" : display+"=?"+(named.length ? " OR id IN ("+named.map(()=>"?").join(",")+")" : "");
+    let project = "NULL";
+    if (mac && header.project && columns.has("project_id")) {
+      projectTable ??= !!catalog.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='projects'").get();
+      if (projectTable) project = "(SELECT name FROM projects WHERE id=threads.project_id)";
+    }
+    const rows = catalog.prepare("SELECT id,cwd,"+display+" AS title,"+parent+" AS parentId,"+project+
+      " AS projectName FROM threads WHERE "+where).all(...(direct ? [direct] : [header.title,...named]));
+    for (const row of rows) row.title = names.get(row.id) ?? row.title;
+    if (header.project) annotate(rows,mac);
+    return rows.filter(row => matchesHeader(header,row));
+  }
   async function inspect(header, clickedToken, control = "reception", channel) {
     const unknown = (label = "正在识别当前聊天") => { current = null; return { available:false, token:"", label }; };
     const refresh = Boolean(clickedToken) || control === "refreshHooks";
@@ -283,7 +324,7 @@ export function cardModes({readRoutes = process.platform === "darwin" ? macBoard
     const revision = {};
     function bindRoute(id) {
       if (!mac) return;
-      const result = macRoute(header,readRoutes,id);
+      const result = macRoute(header,readRoutes,id,catalog);
       if (!result.route) return unknown(result.label);
       route = result.route;
       Object.assign(revision,{routeTime:route.time,routeWindow:route.window,windowCount:header.macWindowCount,
@@ -291,7 +332,7 @@ export function cardModes({readRoutes = process.platform === "darwin" ? macBoard
     }
     function routeUnchanged() {
       if (!route) return true;
-      const {route:latest} = macRoute(header,readRoutes,route.id);
+      const {route:latest} = macRoute(header,readRoutes,route.id,catalog);
       return latest?.window === route.window && latest.time === route.time &&
         latest.id === route.id && latest.client === route.client;
     }
@@ -387,19 +428,6 @@ export function cardModes({readRoutes = process.platform === "darwin" ? macBoard
     let failureLabel = "聊天记录未能读取";
     try {
       catalog ??= new DatabaseSync(file,{readOnly:true});
-      const info = statSync(indexFile,{throwIfNoEntry:false});
-      const stamp = info ? info.size+"/"+info.mtimeMs : "missing";
-      if (indexStamp !== stamp) {
-        const records = info ? readFileSync(indexFile,"utf8").trimEnd().split("\n").filter(Boolean).map(line => JSON.parse(line)) : [];
-        names.clear();
-        for (const r of records) if (r.id && typeof r.thread_name === "string") names.set(r.id,r.thread_name);
-        byTitle.clear();
-        for (const [id,title] of names) {
-          if (!byTitle.has(title)) byTitle.set(title,[]);
-          byTitle.get(title).push(id);
-        }
-        indexStamp = stamp;
-      }
       let direct = mac ? header.macDocumentRoute?.slice(7) : undefined;
       if (header.documentRoute) {
         const url = new URL(header.documentRoute,"app://-");
@@ -407,14 +435,7 @@ export function cardModes({readRoutes = process.platform === "darwin" ? macBoard
           return unknown();
         direct = url.pathname.slice(7);
       }
-      const named = byTitle.get(header.title) ?? [];
-      const where = direct ? "id=?" : named.length ? "title=? OR id IN ("+named.map(()=>"?").join(",")+")" : "title=?";
-      parentColumn ??= catalog.prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name='attached_thread_parent_id'").get()
-        ? "attached_thread_parent_id" : "NULL";
-      const rows = catalog.prepare("SELECT id,cwd,title,"+parentColumn+" AS parentId FROM threads WHERE "+where).all(...(direct ? [direct] : [header.title,...named]));
-      for (const row of rows) row.title = names.get(row.id) ?? row.title;
-      if (header.project) annotate(rows);
-      const matches = rows.filter(row => matchesHeader(header,row));
+      const matches = matchingChats(header,direct);
       if (!matches.length) return unknown(header.macOS ? "标题或项目与本地记录不符，请重新打开聊天" : undefined);
       if (mac && matches.length !== 1) return unknown("同名聊天无法区分，请在目标聊天内操作");
       const blocked = bindRoute(matches[0].id);
@@ -455,9 +476,14 @@ export function cardModes({readRoutes = process.platform === "darwin" ? macBoard
       const stale = !!clickedToken && !(confirmed && same && clickedToken === current.token);
       const action=clickedToken && !stale ? await prepare(root,mode) : {};
       if (action.write) {
-        if ((confirm && !await confirm()) || channel?.cancelled() || !routeUnchanged() ||
-            (!mac && !direct && selectChat(header,matches,readRoutes(header))?.id !== confirmed.id))
+        if ((confirm && !await confirm()) || channel?.cancelled()) return unknown("聊天已切换，请重新操作");
+        if (mac) {
+          const fresh = matchingChats(header,direct);
+          if (fresh.length !== 1 || fresh[0].id !== row.id || fresh[0].cwd !== row.cwd || !routeUnchanged())
+            return unknown("聊天或项目已切换，请重新操作");
+        } else if (!direct && selectChat(header,matches,readRoutes(header))?.id !== confirmed.id) {
           return unknown("聊天已切换，请重新操作");
+        }
         db?.close();
         db=registry(true);
         agy=frontdeskMode(db,root,row.id);

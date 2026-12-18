@@ -334,6 +334,41 @@ test("Mac rejects malformed direct routes instead of falling back to an otherwis
   }
 });
 
+test("Mac never mistakes an unindexed foreground chat for a local namesake, or applies a click after a rename", async t=>{
+  const {home,readers}=catalog(t);
+  const db=new DatabaseSync(path.join(home,"state_5.sqlite"));
+  db.exec("ALTER TABLE threads ADD COLUMN name TEXT; ALTER TABLE threads ADD COLUMN project_id INT;"+
+    "CREATE TABLE projects(id PRIMARY KEY, name); INSERT INTO projects VALUES(1,'Alpha'),(2,'Beta')");
+  for (const [i,id] of ids.entries())
+    db.prepare("UPDATE threads SET name='Report',project_id=? WHERE id=?").run(i+1,id);
+  const h={macOS:true,macWindowCount:2,hwnd:"native",pid:50,started:100,epoch:1,
+    title:"Report",project:"Alpha",titleButton:true};
+  const entries=ids.map((id,i)=>({id,window:String(7+i),time:101+i}));
+  const readRoutes=()=>entries.map(r=>r.id);
+  readRoutes.entries=()=>entries;
+  let during=()=>{};
+  const inspect=cardModes({home,readRoutes,checkHooks:async()=>({status:"ready"}),confirm:async()=>{during();return true;}});
+  const state=registry(true);
+  readers.push(db,inspect,state);
+  for (const id of [null,"10000000-0000-4000-8000-000000000003"]) {
+    entries[1].id=id;
+    assert.ok(!(await inspect(h)).available);
+    assert.ok((await inspect({...h,macDocumentRoute:"/local/"+ids[0]})).token);
+  }
+  entries[1].id=ids[1];
+  const first=await inspect(h);
+  assert.ok(first.token);
+  during=()=>db.prepare("UPDATE projects SET name='Alpha' WHERE id=2").run();
+  assert.ok(!(await inspect(h,first.token,"reception")).available);
+  assert.ok(!(await inspect(h)).token);
+  db.prepare("UPDATE threads SET name='Other' WHERE id=?").run(ids[1]);
+  const unique=await inspect(h);
+  assert.ok(unique.token);
+  during=()=>db.prepare("UPDATE threads SET name='Report' WHERE id=?").run(ids[1]);
+  assert.ok(!(await inspect(h,unique.token,"fullExecution")).available);
+  assert.equal(state.prepare("SELECT count(*) AS n FROM frontdesk_switches").get().n,0);
+});
+
 for (const windows of [1,2]) test("Mac "+windows+"-window switching across same-title projects rejects 100 cross-project clicks and 100 replays", async t => {
   const {home,readers} = catalog(t);
   const catalogDb = new DatabaseSync(path.join(home,"state_5.sqlite"));
