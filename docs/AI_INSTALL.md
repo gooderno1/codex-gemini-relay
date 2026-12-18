@@ -2,7 +2,7 @@
 
 [简体中文](AI_INSTALL.zh-CN.md) · English
 
-Use this procedure when the user wants to install version **1.1.0** into their current macOS or Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
+Use this procedure when the user wants to install version **1.1.1** into their current macOS or Windows account. The checkout contains the entire installer. It uses Node.js built-ins, the installed Codex CLI and the user's existing subscriptions.
 
 For Kiro, check `relay_status` with `refresh:true`. Confirm `hooks.kiroReady`, the selected account login and model list separately. Only claim continuous reception after a plain test message produces a Kiro receipt. Kiro and agy are optional individually. Crew requires Windows and Kiro CLI.
 
@@ -23,7 +23,7 @@ git clone https://github.com/gooderno1/codex-gemini-relay.git
 cd codex-gemini-relay
 ```
 
-Check that `package.json` names `codex-gemini-relay` at version `1.1.0`. Review `scripts/install.mjs` before running it. Keep the checkout at its final path because it serves as the local marketplace source.
+Check that `package.json` names `codex-gemini-relay` at version `1.1.1`. Review `scripts/install.mjs` before running it. Keep the checkout at its final path because it serves as the local marketplace source.
 
 ## Inspect and apply
 
@@ -38,13 +38,13 @@ node scripts/install.mjs --check --json
 
 - **Check** reads prerequisites, subscription configuration, local Codex configuration/cache and the desktop entry files. A missing component that the installer can create is reported as `missing` or `needed`. The check does not authenticate either provider or make a model request.
 - **Dry run** reports the steps that would change the installation. Both preview modes avoid invoking the Codex CLI, which can create temporary state even when listing plugins.
-- **Install** confirms the marketplace with the CLI, registers the checkout if needed, installs `agy@codex-agy-local` and the separately versioned `agy-hooks@codex-agy-local`, and installs the desktop entries. An up-to-date companion stays in place. A disabled companion stays disabled. The installer runs the entire test suite with the current Node executable.
-- **Post-check** should show `ready` for marketplace, main plugin, hook companion and desktop entries. Report the test result and manual steps separately. A passing file check cannot verify desktop hook trust, sign-in, quota availability or an actual model response.
+- **Install** confirms the marketplace with the CLI, registers the checkout if needed, installs `agy@codex-agy-local` and the separately versioned `agy-hooks@codex-agy-local`, and installs the desktop entries. An up-to-date companion stays in place. A disabled companion stays disabled. The `verify-install` step checks the registered versions, cached entry points, Windows native service and desktop commands.
+- **Post-check** should show `ready` for marketplace, main plugin, hook companion and desktop entries. Report the installation verification result and manual steps separately. A passing file check cannot verify desktop hook trust, sign-in, quota availability or an actual model response.
 - On Windows the installer stages the bundled x64 runtime and generates local absolute paths for the installed plugin version. Check that `native-entry` is `ready`. If configuration fails, preserve custom manifests and host locks. Keep machine-specific paths out of source control.
 
 ### Mac board and background service
 
-- Expect `version` to be `1.1.0` and `hookVersion` to be `1.1.0`. An existing 1.1.0 companion and its approvals stay in place when the main plugin is updated. Check the three hook states in the target project and ask the user to review only pending entries.
+- Expect `version` to be `1.1.1` and `hookVersion` to be `1.1.0`. An existing 1.1.0 companion and its approvals stay in place when the main plugin is updated. Check the three hook states in the target project and ask the user to review only pending entries.
 - The native board requires macOS 13 or later with Apple Command Line Tools or Xcode. The installer builds the app and a versioned file helper before replacing the managed app. The MCP service uses Node. The `configure-mac-worker` step preserves resources for open connections across upgrades.
 - Look for `mac-board` set to `ready` in the post-check. The next desktop plugin load starts the board. Use `node scripts/install-mac.mjs status` to compare the installed `version`, running `loadedVersion`, `running` and `login`. Use `start` to open an existing board, `restart` to load an upgrade or `stop` to pause automatic launch for this host session. Keep the original checkout.
 - Quotas and updates work without Accessibility permission. For chat recognition and docking, the user can enable Codex Gemini Relay in macOS Accessibility settings. Switches require a single foreground Codex window and a unique match to a local chat or draft. With multiple windows or uncertain identity, use `/agy` or `/agyoff` in the target chat.
@@ -56,9 +56,11 @@ On Windows, preserve runtime snapshots needed by open connections. A `SCAN_UNAVA
 
 The JSON fields are `version`, `hookVersion`, `mode`, `ok`, `steps`, `hooks` and `manualSteps`. Each step contains `id`, `status`, `code` and `remedy`. Check `hook-plugin` separately from `plugin`. The two versions can differ. An exit code of 1 or `ok: false` means stop and inspect the failed or blocked step. A successful check with `needed` means that installation can proceed. A successful install has completed the selected actions.
 
-Only add `--with-startup` when the user requests a quota card at Windows or macOS sign-in. Use `--skip-verify` if the user elects to skip the test suite, and report the skipped verification.
+Only add `--with-startup` when the user requests a quota card at Windows or macOS sign-in. Use `--skip-verify` if the user elects to skip the post-install checks, and report the skipped verification. Run the full developer suite separately with `npm test`.
 
 ## Updating an installation
+
+If 1.1.0 failed at `verify-tests`, check again and upgrade to 1.1.1 or later. The old dialog can still show the previous version. Keep the checkout, PowerShell policy and hook approvals intact.
 
 Find the `root` for `codex-agy-local` in `codex plugin marketplace list --json`. Run `node scripts/update.mjs --check --json` there for the installed and latest stable versions. For an update request, run `node scripts/update.mjs --json`. For the first update from 0.4.0, follow the [bootstrap instructions](../README.en.md#update-an-existing-installation).
 

@@ -96,8 +96,21 @@ async function run(binary, args) {
   return stdout;
 }
 
+// Check the installed entry points without executing arbitrary cache contents.
+// Windows generates a machine-specific .mcp.json, checked by nativeStatus.
+async function verifyCache(name, expected) {
+  const files = name === "agy" ? ["server.mjs", "ui.html", "frontdesk.html"] : ["hook.mjs", "hooks/hooks.json"];
+  if (name === "agy" && process.platform === "darwin") files.push(".mcp.json");
+  const cache = path.join(codexHome(), "plugins", "cache", market, name, expected);
+  for (const file of [".codex-plugin/plugin.json", ...files]) {
+    const [source, copy] = await Promise.all([path.join(root, "plugins", name), cache].map(async dir =>
+      (await readFile(path.join(dir, file), "utf8")).replaceAll("\r\n", "\n")));
+    if (source !== copy) throw Error("Cached entry differs from checkout");
+  }
+}
+
 const system = { platform: process.platform, node: process.versions.node,
-  subscription: subscriptionOnly, findTool, fileStatus, run, sameRoot, hookStatus, nativeStatus, prepareLegacy, macBoardStatus };
+  subscription: subscriptionOnly, findTool, fileStatus, run, sameRoot, hookStatus, nativeStatus, prepareLegacy, macBoardStatus, verifyCache };
 
 export async function install(argv, host = system) {
   const steps = [];
@@ -105,6 +118,10 @@ export async function install(argv, host = system) {
   const add = (id, status, code = null, remedy = null) => steps.push({ id, status, code, remedy });
   const blocked = () => steps.some(s => s.status === "blocked" || s.status === "failed");
   const checking = argv.includes("--check"), preview = argv.includes("--dry-run");
+  const listInstalled = async codex =>
+    JSON.parse(await host.run(codex, ["plugin", "list", "--marketplace", market, "--json"])).installed;
+  const registered = (items, target, expected) =>
+    items.some(p => p.pluginId === target && p.installed && p.enabled && p.version === expected);
   const mode = checking ? "check" : preview ? "dry-run" : "install";
   let hooks = {status:"not_checked", hint:"自动接待尚未核验。"};
   const done = () => ({ version, hookVersion, mode, ok: !blocked(), steps, clients, hooks, manualSteps: manualSteps(hooks) });
@@ -154,7 +171,7 @@ export async function install(argv, host = system) {
       const entry = marketplaces.find(item => item.name === market);
       state.market = entry ? await host.sameRoot(entry.root) ? "ready" : "conflict" : "missing";
       if (state.market === "ready") {
-        const { installed } = JSON.parse(await host.run(bin.codex, ["plugin", "list", "--marketplace", market, "--json"]));
+        const installed = await listInstalled(bin.codex);
         const status = (id,expected) => {
           const item = installed.find(p => p.pluginId === id && p.installed);
           return item && !item.enabled ? "disabled" : item?.version === expected ? "ready" : "needed";
@@ -207,7 +224,6 @@ export async function install(argv, host = system) {
   if (entries?.some(s => s !== "ready")) actions.push(["install-desktop", process.execPath, [desktop]]);
   if (startup && host.platform === "darwin") actions.push(["configure-startup", process.execPath, ["scripts/install-mac.mjs", "login-on"]]);
   if (startup && host.platform === "win32") actions.push(["configure-startup", "powershell.exe", ["-NoProfile", "-NonInteractive", "-File", "scripts/card-startup.ps1"]]);
-  if (!argv.includes("--skip-verify")) actions.push(["verify-tests", process.execPath, ["--test", "test/*.test.mjs"]]);
   for (const [id, binary, args] of actions) {
     if (blocked()) { add(id, "skipped"); continue; }
     if (preview) { add(id, "planned"); continue; }
@@ -223,17 +239,46 @@ export async function install(argv, host = system) {
       finally { await restore?.(); }
       if (id === "install-plugin" || id === "install-hook-plugin") {
         const [target, expected] = id === "install-plugin" ? [plugin,version] : [hookPluginId,hookVersion];
-        const { installed } = JSON.parse(await host.run(bin.codex, ["plugin", "list", "--marketplace", market, "--json"]));
-        if (!installed.some(p => p.pluginId === target && p.installed && p.enabled && p.version === expected)) throw Error();
+        if (!registered(await listInstalled(bin.codex), target, expected)) throw Error();
       }
       add(id, "completed");
     } catch {
       if (id === "configure-mac-board") {
         add(id, "failed", "MAC_BUILD_FAILED", "Run node scripts/install-mac.mjs install to inspect the compiler diagnostics, then retry installation.");
-      } else add(id, "failed", "STEP_FAILED", "Inspect this step locally. Resolve the failure and rerun --check before retrying; keep host trust and locks intact.");
+      } else add(id, "failed", "STEP_FAILED", "请在原安装目录运行 node scripts/install.mjs --check，核对该组件后重试。请保留宿主锁和信任设置。");
     }
   }
-  if (mode === "install" && !blocked()) hooks = await host.hookStatus(process.cwd(), undefined, true);
+  // Developer tests may require a specific Git layout or permission to run
+  // PowerShell scripts. An upgrade must verify the installed artifacts instead.
+  const applied = mode === "install" && !blocked();
+  if (!argv.includes("--skip-verify")) {
+    const id = "verify-install";
+    if (blocked()) add(id, "skipped");
+    else if (preview) add(id, "planned");
+    else {
+      let component = "插件登记";
+      try {
+        const installed = await listInstalled(bin.codex);
+        for (const [target, expected] of [[plugin, version], [hookPluginId, hookVersion]]) {
+          if (target === hookPluginId && state.hookPlugin === "disabled") continue;
+          component = target === plugin ? "主插件" : "Hooks 组件";
+          if (!registered(installed, target, expected)) throw Error();
+          component += "缓存";
+          await host.verifyCache(target.split("@")[0], expected);
+        }
+        component = "Windows 原生入口";
+        if (native && await host.nativeStatus() !== "ready") throw Error();
+        component = "桌面命令和技能";
+        const current = JSON.parse(await host.run(process.execPath, [desktop, "--inspect"]));
+        if (!current.length || current.length !== entries.length || !current.every(s => s === "ready")) throw Error();
+        add(id, "completed");
+      } catch {
+        add(id, "failed", "INSTALL_VERIFY_FAILED",
+          component + "核验失败。请点「重新检查」核对已登记版本，检查该组件与原安装目录是否一致后重试。");
+      }
+    }
+  }
+  if (applied) hooks = await host.hookStatus(process.cwd(), undefined, true);
   return done();
 }
 

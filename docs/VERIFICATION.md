@@ -45,6 +45,8 @@ For an optional provider-limit probe, add `--live` to the media recovery command
 
 ## Hook package and upgrade checks
 
+On Windows, run `node scripts/verify-windows-update.mjs` with a local `v0.9.0` tag, Git and Codex CLI. It exercises the published updater against a disposable release remote with PowerShell restricted in child processes. Check the real registration, installed manifests and three pending hook reviews. A damaged cached page must fail verification and report the installed version. After restoring the fixture, a second update must return `current`. Development tests run separately from the installer.
+
 On Windows, run `node scripts/verify-native-upgrade.mjs` with local Git tags `v0.8.2` through `v0.8.5`, `v0.9.0` and `v0.9.1` available. The script keeps existing connections open as the installer migrates the profile and repairs a missing compatibility entry. Check that each older connection can still read its matching resources and report its compatible worker version. Open a new window for the major upgrade. A compatible 1.0 patch can take over a 1.0 connection on idle restart. The initial handshake and tool catalog remain fixed for each connection. No sign-in, model call or hook approval is required.
 
 The installer verifies the release digests of workers from 0.8.3 through 0.8.5, including previously migrated entries with a verified backup. It saves the original `server.mjs` as `Original-<digest>.bak` in the runtime directory before adding a compatibility check to the old entry. Older installers may require the matching original file to be restored before a downgrade.
@@ -69,7 +71,7 @@ For a focused local check, run `node --test test/install.test.mjs test/mac-board
 
 For a signed-in desktop check on macOS 13 or later, use Apple Command Line Tools or Xcode and a disposable project.
 
-1. Check that `version` and `hookVersion` are both `1.1.0`. Open a new Codex window, review the updated hooks and verify all three in the target project. Never edit trust decisions in a test.
+1. Check that `version` is `1.1.1` and `hookVersion` is `1.1.0`. Open a new Codex window, review the updated hooks and verify all three in the target project. Never edit trust decisions in a test.
 2. Verify the menu bar icon, standalone quotas, refresh and update check without Accessibility access. Compare both providers’ windows with the local URL from `node scripts/quota-panel.mjs`. Keep raw account details and quota readings out of public reports.
 3. With the user's Accessibility grant, keep one Codex window in front. Verify that switching requires a unique local chat or draft and that a second window prevents changes. Test docking with the right panel closed. Switch away or expand a right-side panel to check that the board does not cover it.
 4. In a disposable chat, send `/agy` and then an ordinary message requesting a test word. Verify the reply, send `/agyoff` and check that reception is off. Test login startup only when requested. After an upgrade, compare `version` and `loadedVersion` from `node scripts/install-mac.mjs status` before and after restarting the board.

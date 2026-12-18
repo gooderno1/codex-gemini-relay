@@ -12,9 +12,10 @@ import hooks from "../plugins/agy-hooks/.codex-plugin/plugin.json" with {type:"j
 
 function fixture(overrides = {}) {
   let registered = false, installed = false, hooksInstalled = false, copied = false;
-  const writes = [];
+  const writes = [], verified = [];
   const host = {
     platform: "win32", node: "24.0.0", sqlite: async () => {}, subscription: async () => {},
+    verifyCache: async (name, version) => { verified.push([name, version]); },
     hookStatus: async () => ({status:"action_required", hint:"设置 → Hooks"}),
     findTool: async name => { if (name.startsWith("kiro")) throw Error("optional"); return name; }, sameRoot: async () => true,
     fileStatus: async () => ({ market: registered ? "ready" : "missing", plugin: installed ? "ready" : "needed",
@@ -33,12 +34,11 @@ function fixture(overrides = {}) {
       else if (command.startsWith("plugin add agy@")) installed = true;
       else if (command === "scripts/install-desktop-skill.mjs") copied = true;
       else if (command === "scripts/install-mac-worker.mjs") assert.ok(installed);
-      else if (command === "--test test/*.test.mjs") assert.equal(binary, process.execPath);
       else if (!command.endsWith("card-startup.ps1") && !command.startsWith("scripts/install-mac.mjs ")) assert.fail("unexpected write");
     },
     ...overrides
   };
-  return { host, writes };
+  return { host, writes, verified };
 }
 
 test("check and dry-run report without writes; dry-run lists optional startup only when requested", async () => {
@@ -52,21 +52,25 @@ test("check and dry-run report without writes; dry-run lists optional startup on
   }
   const preview = await install(["--dry-run", "--with-startup", "--skip-verify"], host);
   assert.ok(preview.steps.some(s => s.id === "configure-startup" && s.status === "planned"));
-  assert.ok(!preview.steps.some(s => s.id === "verify-tests"));
+  assert.ok(!preview.steps.some(s => s.id === "verify-install"));
   assert.deepEqual(writes, []);
 });
 
-test("apply and reapply register both components once and verify each run", async () => {
-  const { host, writes } = fixture();
+test("apply and reapply verify installed components without launching developer tests", async () => {
+  const { host, writes, verified } = fixture();
   const installed = await install([], host);
   assert.ok(installed.ok);
   assert.equal(installed.hooks.status, "action_required");
   assert.ok((await install([], host)).ok);
-  assert.equal(writes.length, 6);
+  assert.ok(installed.steps.some(s => s.id === "verify-install" && s.status === "completed"));
+  assert.equal(writes.length, 4);
   assert.deepEqual(writes.slice(1), ["plugin add agy@codex-agy-local --json", "plugin add agy-hooks@codex-agy-local --json",
-    "scripts/install-desktop-skill.mjs", "--test test/*.test.mjs", "--test test/*.test.mjs"]);
+    "scripts/install-desktop-skill.mjs"]);
+  const components = [["agy",pkg.version],["agy-hooks",hooks.version]];
+  assert.deepEqual(verified, [...components, ...components]);
   const optIn = await install(["--with-startup", "--skip-verify"], host);
   assert.ok(optIn.ok);
+  assert.equal(verified.length, 4);
   assert.ok(writes.at(-1).endsWith("card-startup.ps1"));
   assert.equal(optIn.manualSteps.length, 2);
   assert.ok(writes.every(s => !/trust|hooks\//.test(s)));
@@ -74,9 +78,10 @@ test("apply and reapply register both components once and verify each run", asyn
 
 test("a release of the main plugin preserves both current and disabled hook packages", async () => {
   for (const enabled of [true,false]) {
-    const {host,writes}=fixture();
+    const {host,writes,verified}=fixture();
     await install([],host);
     writes.length=0;
+    verified.length=0;
     const run=host.run;
     host.run=async (binary,args)=>{
       const result=await run(binary,args);
@@ -86,10 +91,11 @@ test("a release of the main plugin preserves both current and disabled hook pack
       installed[1].enabled=enabled;
       return JSON.stringify({installed});
     };
-    const result=await install(["--skip-verify"],host);
+    const result=await install([],host);
     assert.equal(result.ok,true);
     assert.equal(result.steps.find(s=>s.id==="hook-plugin").status, enabled?"ready":"disabled");
     assert.deepEqual(writes,["plugin add agy@codex-agy-local --json"]);
+    assert.deepEqual(verified.map(([name])=>name),enabled?["agy","agy-hooks"]:["agy"]);
   }
 });
 
@@ -98,16 +104,45 @@ test("ready and unchecked installations do not instruct the user to review again
   assert.match(manualSteps({status:"action_required"}).join(" "),/agy 接待 Hooks/);
 });
 
-test("SQLite-capable runtimes verify the full suite without npm", async () => {
+test("a failed installed-file check names the component, preserves hook results and can be retried", async () => {
+  for (const [broken, label] of [["agy","主插件"],["agy-hooks","Hooks 组件"],["native","Windows 原生入口"],["desktop","桌面命令和技能"]]) {
+    let problem = broken;
+    const {host,writes} = fixture({
+      verifyCache: async name => { if (name === problem) throw Error("private cache path"); },
+      nativeStatus: async () => problem === "native" ? "needed" : "ready",
+    });
+    const run = host.run;
+    host.run = async (binary,args) => {
+      if (args[0] === "scripts/install-native.mjs") return;
+      if (args.includes("--inspect") && problem === "desktop" && writes.includes("scripts/install-desktop-skill.mjs"))
+        return '["missing"]';
+      return run(binary,args);
+    };
+    const result = await install([],host);
+    assert.equal(result.ok,false);
+    const failure = result.steps.find(step => step.status === "failed");
+    assert.equal(failure.id,"verify-install");
+    assert.equal(failure.code,"INSTALL_VERIFY_FAILED");
+    assert.ok(failure.remedy.includes(label));
+    assert.ok(!JSON.stringify(result).includes("private cache path"));
+    assert.equal(result.hooks.status,"action_required");
+    problem = null;
+    writes.length = 0;
+    assert.ok((await install([],host)).ok);
+    assert.deepEqual(writes,[]);
+  }
+});
+
+test("SQLite-capable runtimes verify installed files without npm", async () => {
   for (const node of ["22.13.0","22.23.1","23.4.0","24.0.0","25.2.1"]) {
     let probes = 0;
-    const {host,writes} = fixture({node, sqlite:async()=>{probes++;}, findTool:async name=>{
+    const {host,verified} = fixture({node, sqlite:async()=>{probes++;}, findTool:async name=>{
       assert.notEqual(name,"npm");
       return name;
     }});
     assert.ok((await install([],host)).ok);
     assert.equal(probes,1);
-    assert.equal(writes.at(-1),"--test test/*.test.mjs");
+    assert.equal(verified.length,2);
   }
 });
 
@@ -211,7 +246,7 @@ test("failed marketplace registration stops subsequent actions", async () => {
 test("Mac install stages the native board before replacing the plugin and only opts into login on request", async () => {
   const {host, writes} = fixture({platform:"darwin", macBoardStatus:async () => "needed"});
   const preview = await install(["--dry-run"], host);
-  assert.ok(preview.ok && preview.steps.some(s => s.id === "verify-tests" && s.status === "planned"));
+  assert.ok(preview.ok && preview.steps.some(s => s.id === "verify-install" && s.status === "planned"));
   assert.ok(preview.steps.some(s => s.id === "configure-mac-board" && s.status === "planned"));
   assert.ok(!preview.steps.some(s => s.id === "configure-startup"));
   assert.deepEqual(writes, []);

@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `1.1.0`.
+**Plan with Gemini in Antigravity CLI. Build with Codex. Review the result in the same chat.** An unofficial Codex Desktop plugin for macOS and Windows, version `1.1.1`.
 
 This project started with a frustration using GPT-6.2 in Codex. The code was useful, but its explanations could be harder to follow than the task itself. With Gemini selected in Antigravity CLI (`agy`), you can talk through the problem in plain language and let Codex get on with the implementation.
 
@@ -18,15 +18,15 @@ For example, send `/agy Read the sample CSV in this folder and summarize hours b
 
 ## Install
 
-**The main plugin and hook companion are both at 1.1.0.** Open **File → New Window** and review pending entries in **Settings → Hooks**. Earlier windows retain their own tool list. Verify all three hooks and send an ordinary message after selecting a provider.
+**The main plugin is at 1.1.1. The hook companion stays at 1.1.0.** Open **File → New Window** and review pending entries in **Settings → Hooks**. Earlier windows retain their own tool list. Verify all three hooks and send an ordinary message after selecting a provider.
 
 ### 🤖 Install with AI
 
 Copy this into Codex or your preferred coding assistant:
 
-> Install Codex Gemini Relay 1.1.0 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
+> Install Codex Gemini Relay 1.1.1 on this account. Use the local checkout if provided, otherwise clone https://github.com/gooderno1/codex-gemini-relay. Follow docs/AI_INSTALL.md, run the checks, install and verify, then report the component installation, actual hook status and any desktop steps I need to finish.
 
-The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [1.1.0 release notes](docs/RELEASE-1.1.0.md).
+The [AI installation guide](docs/AI_INSTALL.md) documents machine-readable results and recovery steps. See the [1.1.1 release notes](docs/RELEASE-1.1.1.md).
 
 ### From macOS Terminal or Windows PowerShell
 
@@ -66,6 +66,8 @@ codex plugin marketplace remove codex-agy-local
 ```
 
 ## Update an existing installation
+
+**If 1.1.0 failed at `verify-tests`**, click **重新检查** and install 1.1.1, even if the current version now reads 1.1.0. Keep your PowerShell policy and existing installation. Open a new window and review only pending hooks. [Release notes](docs/RELEASE-1.1.1.md)
 
 **1.1.0 adds Kiro and Crew.** Use a new window after upgrading. [Release notes](docs/RELEASE-1.1.0.md)
 

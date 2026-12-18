@@ -35,6 +35,18 @@ export async function checkRelease(root, installed, readRelease, readHooks = hoo
   return {installed, latest, status:comparison > 0 ? "ahead" : comparison === 0 ? "current" : "available", hooks};
 }
 
+// The installer can fail after the CLI has already replaced one or both
+// plugins. Report the current registration independently of the failed step.
+export async function failedInstall(result, latest, readInstalled, readHooks) {
+  const step = result.steps?.find(s => ["failed","blocked"].includes(s.status));
+  const message = "安装或验证未完成。" + (step ? " " + step.id + " · " + step.remedy : "请重新检查后重试。");
+  const [registration, probe] = await Promise.allSettled([
+    readInstalled(), result.hooks?.status && result.hooks.status !== "not_checked" ? result.hooks : readHooks()
+  ]);
+  return { status:"error", message, latest, installed:registration.value?.version ?? "—",
+    hooks:probe.value ?? {status:"unknown", hint:"未能核验安装目录的 Hooks，请重新检查。"} };
+}
+
 // Only pass through unstaged notes outside the code, test and plugin trees.
 // Keep the leading space in porcelain status and both sides of renames.
 export function checkLocalChanges(changes, incoming) {
@@ -147,10 +159,7 @@ async function update(checkOnly, expectedVersion) {
     catch (error) { output = error.stdout; }
     let result;
     try { result = JSON.parse(output); } catch { throw Error("安装器未返回完整结果。请修复报错后重新运行更新。"); }
-    if (!result.ok) {
-      const step = result.steps?.find(s => ["failed","blocked"].includes(s.status));
-      throw Error("安装或验证未完成，请处理后重试。" + (step ? " " + step.id + " · " + step.remedy : ""));
-    }
+    if (!result.ok) return await failedInstall(result, release.version, installed, () => hookStatus(root, undefined, true));
     const after = await installed();
     if (!after?.enabled || after.version !== release.version || result.version !== release.version)
       throw Error("Codex 登记的版本与目标版本不一致。请重新运行更新。");
@@ -189,7 +198,10 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     if (json) console.log(JSON.stringify(result));
     else {
       const labels = {current:"已是最新正式版", ahead:"本机版本高于已发布版本", available:"有更新可用", updated:"更新成功"};
-      if (result.status === "error") console.log("检查更新失败。" + result.message);
+      if (result.status === "error") {
+        console.log(result.message);
+        if (result.latest) console.log("Codex 登记版本 " + result.installed + "，目标版本 " + result.latest + "。");
+      }
       else console.log(labels[result.status] + "。已安装 " + result.installed + "，最新正式版 " + result.latest + "。");
       if (result.status === "updated") console.log("在 Codex 选择「文件 → 新建窗口」加载新版。");
       if (result.clients?.agy === "blocked") console.log("agy 的订阅配置未通过检查，启用 agy 前请核对超额计费和 API 环境。");

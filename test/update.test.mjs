@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {checkLocalChanges, checkRelease, latestRelease} from "../scripts/update.mjs";
+import {checkLocalChanges, checkRelease, failedInstall, latestRelease} from "../scripts/update.mjs";
 import {readFile} from "node:fs/promises";
 import pkg from "../package.json" with {type:"json"};
 import {compareVersions, version} from "../plugins/agy/lib/version.mjs";
@@ -42,6 +42,22 @@ test("offline version checks retain hook results and failed hook reads retain ve
   const unread = await checkRelease("install",version,async()=>({version}),fail);
   assert.equal(unread.status, "current");
   assert.equal(unread.hooks.status, "unknown");
+});
+
+test("update errors report the registration after installation, even if verification failed", async () => {
+  const hooks = {status:"action_required",checks:[{status:"review_required"}]};
+  const steps = [{id:"verify-install",status:"failed",remedy:"主插件核验失败"}];
+  const unavailable = async () => { throw Error("private details"); };
+  const result = await failedInstall({steps,hooks},version,async()=>({version}),unavailable);
+  assert.deepEqual([result.status,result.latest,result.installed,result.hooks],["error",version,version,hooks]);
+  assert.match(result.message,/verify-install.*主插件/);
+  const partial = await failedInstall({steps,hooks:{status:"not_checked"}},version,async()=>({version:"0.9.0"}),async()=>hooks);
+  assert.equal(partial.installed,"0.9.0");
+  assert.deepEqual(partial.hooks,hooks);
+  const unknown = await failedInstall({steps},version,unavailable,unavailable);
+  assert.equal(unknown.status,"error");
+  assert.equal(unknown.hooks.status,"unknown");
+  assert.doesNotMatch(JSON.stringify(unknown),/private details/);
 });
 
 test("select only complete stable tags and compare multi-digit versions numerically", () => {

@@ -1,6 +1,6 @@
 # 在 Codex 中使用 Kiro 和 Crew
 
-适用于 Codex Gemini Relay 1.1.0。在开发项目的原聊天中选择协作方式。默认由 Codex 回复。只想了解 Kiro 的意见时，先用 `/kiro review`，下一条消息仍由原接待方处理。
+适用于 Codex Gemini Relay 1.1.x。在开发项目的原聊天中选择协作方式。默认由 Codex 回复。只想了解 Kiro 的意见时，先用 `/kiro review`，下一条消息仍由原接待方处理。
 
 ## 安装和升级
 

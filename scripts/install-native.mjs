@@ -20,7 +20,7 @@ export async function nativeStatus() {
   try {
     const {command,args}=(await json(target)).mcpServers["agy-local"];
     if (args[0]!=="--mcp" || args[1]!==process.execPath || args[2]!==await workerPackage(source,runtime) || args[4]!==scope ||
-        (await json(args[3])).initialize.serverInfo.version!==version) return "needed";
+        !compatibleCatalog(await readFile(args[3],"utf8"),version)) return "needed";
     if (!(await readFile(command)).equals(await readFile(path.join(source,"native/relay-x64.exe")))) return "needed";
     return "ready";
   } catch { return "needed"; }
